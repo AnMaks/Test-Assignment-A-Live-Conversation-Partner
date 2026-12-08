@@ -7,20 +7,26 @@ import crypto from 'node:crypto';
 import Parser from 'rss-parser';
 import { DATA_DIR } from '../store/store.js';
 
-export const FEEDS = [
-  { id: 'fontanka', name: 'Фонтанка.ру', url: 'https://www.fontanka.ru/rss-feeds/rss.xml' },
-  {
-    id: 'gnews',
-    name: 'Google Новости',
-    url: 'https://news.google.com/rss/search?q=' + encodeURIComponent('Санкт-Петербург') + '&hl=ru&gl=RU&ceid=RU:ru',
-  },
-];
+const gnewsFeed = (query) => ({
+  id: 'gnews',
+  name: 'Google Новости',
+  url: 'https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=ru&gl=RU&ceid=RU:ru',
+});
+const isSpb = (city) => /петербург|питер|спб/i.test(city || '');
+
+/** Источники для города персонажа: для Петербурга — Фонтанка + Google Новости, для остальных — Google Новости по городу. */
+export function feedsFor(city = 'Санкт-Петербург') {
+  const list = [gnewsFeed(city)];
+  if (isSpb(city)) list.unshift({ id: 'fontanka', name: 'Фонтанка.ру', url: 'https://www.fontanka.ru/rss-feeds/rss.xml' });
+  return list;
+}
+export const FEEDS = feedsFor('Санкт-Петербург');
 
 const TTL_MS = 30 * 60 * 1000;
 const SAMPLE_FILE = path.join(DATA_DIR, 'news-sample.json');
 const parser = new Parser({ timeout: 10000, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ZhivoySobesednik/1.0)' } });
 
-let cache = { items: [], fetchedAt: 0, errors: [], offline: false };
+const caches = new Map(); // город → { items, fetchedAt, errors, offline }
 
 const strip = (s = '') => s.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 export const newsId = (link) => crypto.createHash('sha1').update(link).digest('hex').slice(0, 8);
@@ -56,33 +62,41 @@ function loadSample() {
   try { return JSON.parse(fs.readFileSync(SAMPLE_FILE, 'utf8')).items || []; } catch { return []; }
 }
 
-export async function getNews({ force = false } = {}) {
+export async function getNews({ city = 'Санкт-Петербург', force = false } = {}) {
+  const key = city.toLowerCase();
+  const cache = caches.get(key) || { items: [], fetchedAt: 0, errors: [], offline: false };
   if (!force && cache.items.length && Date.now() - cache.fetchedAt < TTL_MS) return cache;
+  // Снимок офлайн-новостей есть только для Петербурга
+  const sample = () => (isSpb(city) ? loadSample() : []);
+  let next;
   if (process.env.NEWS_LIVE === '0') {
-    cache = { items: loadSample(), fetchedAt: Date.now(), errors: [{ feed: 'all', error: 'NEWS_LIVE=0' }], offline: true };
-    return cache;
-  }
-  const results = await Promise.allSettled(FEEDS.map(fetchFeed));
-  const errors = [];
-  const items = [];
-  results.forEach((r, i) => {
-    if (r.status === 'fulfilled') items.push(...r.value);
-    else errors.push({ feed: FEEDS[i].name, error: r.reason?.message || String(r.reason) });
-  });
-  if (items.length) {
-    // Дедуп по ссылке, свежие сверху
-    const seen = new Set();
-    const uniq = items.filter((n) => (seen.has(n.id) ? false : seen.add(n.id)));
-    uniq.sort((a, b) => new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0));
-    cache = { items: uniq.slice(0, 30), fetchedAt: Date.now(), errors, offline: false };
-  } else if (cache.items.length && !cache.offline) {
-    cache = { ...cache, errors, stale: true };
+    next = { items: sample(), fetchedAt: Date.now(), errors: [{ feed: 'all', error: 'NEWS_LIVE=0' }], offline: true };
   } else {
-    cache = { items: loadSample(), fetchedAt: Date.now(), errors, offline: true };
+    const feeds = feedsFor(city);
+    const results = await Promise.allSettled(feeds.map(fetchFeed));
+    const errors = [];
+    const items = [];
+    results.forEach((r, i) => {
+      if (r.status === 'fulfilled') items.push(...r.value);
+      else errors.push({ feed: feeds[i].name, error: r.reason?.message || String(r.reason) });
+    });
+    if (items.length) {
+      const seen = new Set();
+      const uniq = items.filter((n) => (seen.has(n.id) ? false : seen.add(n.id)));
+      uniq.sort((a, b) => new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0));
+      next = { items: uniq.slice(0, 30), fetchedAt: Date.now(), errors, offline: false };
+    } else if (cache.items.length && !cache.offline) {
+      next = { ...cache, errors, stale: true };
+    } else {
+      next = { items: sample(), fetchedAt: Date.now(), errors, offline: true };
+    }
   }
-  return cache;
+  next.feeds = feedsFor(city).map((f) => f.name);
+  caches.set(key, next);
+  return next;
 }
 
 export function findNews(id) {
-  return cache.items.find((n) => n.id === id) || loadSample().find((n) => n.id === id) || null;
+  for (const c of caches.values()) { const n = c.items.find((x) => x.id === id); if (n) return n; }
+  return loadSample().find((n) => n.id === id) || null;
 }

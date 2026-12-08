@@ -1,41 +1,61 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import Avatar from './components/Avatar.jsx';
-import CharacterCard from './components/CharacterCard.jsx';
-import Chat from './components/Chat.jsx';
-import SidePanel from './components/SidePanel.jsx';
+import ChatList from './components/ChatList.jsx';
+import ChatView from './components/ChatView.jsx';
+import Profile from './components/Profile.jsx';
+import CharacterEditor from './components/CharacterEditor.jsx';
+import SettingsModal from './components/SettingsModal.jsx';
 
-function useNarrow() {
-  const q = '(max-width: 960px)';
-  const [narrow, setNarrow] = useState(() => window.matchMedia(q).matches);
+function useMedia(q) {
+  const [m, setM] = useState(() => window.matchMedia(q).matches);
   useEffect(() => {
     const mq = window.matchMedia(q);
-    const h = () => setNarrow(mq.matches);
+    const h = () => setM(mq.matches);
     mq.addEventListener('change', h);
     return () => mq.removeEventListener('change', h);
-  }, []);
-  return narrow;
+  }, [q]);
+  return m;
 }
 
 const RESET_TEXT = {
-  all: 'Сбросить всё: переписку, память, настроение, истории и адаптацию?',
+  all: 'Очистить историю чата? Удалятся переписка, память, настроение, истории и адаптация этого персонажа. Сам персонаж останется.',
   adaptation: 'Вернуть параметры стиля и важность тем к начальным значениям?',
-  memory: 'Забыть все факты о вас, друзьях и хронику событий?',
-  mood: 'Вернуть настроение Веры к обычному?',
-  stories: 'Начать истории Веры заново?',
+  memory: 'Забыть все факты о вас, близких персонажа и хронику событий?',
+  mood: 'Вернуть настроение персонажа к обычному?',
+  stories: 'Начать истории персонажа заново?',
 };
 
+// Ссылкой можно открыть сразу нужный экран: #adapt, #mood, #memory, #stories, #news (профиль), #settings, #new, #chat;
+// ?open=<id> — чат с конкретным персонажем (удобно для скриншотов)
+const HASH = location.hash.slice(1);
+const OPEN = new URLSearchParams(location.search).get('open');
+const PROFILE_TABS = ['mood', 'memory', 'stories', 'news', 'adapt'];
+
 export default function App() {
-  const [state, setState] = useState(null);
-  const [pending, setPending] = useState(null); // 'reply' | 'skip' | 'open' | null
+  const [characters, setCharacters] = useState([]);
+  const [activeId, setActiveId] = useState(null);
+  const [ch, setCh] = useState(null);
+  const [meta, setMeta] = useState(null);
+  const [system, setSystem] = useState({ providers: [], simulateFailure: false });
+  const [pending, setPending] = useState(null); // { id, kind: 'reply'|'skip'|'open' }
   const [fatal, setFatal] = useState(null);
   const [toasts, setToasts] = useState([]);
-  // Вкладку можно открыть ссылкой: http://localhost:5173/#adapt (mood, memory, stories, news, adapt, diag)
-  const [tab, setTab] = useState(() => location.hash.slice(1) || 'mood');
-  const [drawer, setDrawer] = useState(false);
+  const [tab, setTab] = useState(PROFILE_TABS.includes(HASH) ? HASH : 'mood');
+  const [profileOpen, setProfileOpen] = useState(PROFILE_TABS.includes(HASH));
+  const [mobileView, setMobileView] = useState(PROFILE_TABS.includes(HASH) ? 'profile' : 'chat');
+  const [editor, setEditor] = useState(HASH === 'new' ? { mode: 'new' } : null);
+  const [settings, setSettings] = useState(HASH === 'settings');
+  const [menu, setMenu] = useState(false);
   const [newsDraft, setNewsDraft] = useState(null);
-  const narrow = useNarrow();
-  const opened = useRef(false);
+  const [theme, setTheme] = useState(() => new URLSearchParams(location.search).get('theme') || localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  const narrow = useMedia('(max-width: 760px)');
+  const wide = useMedia('(min-width: 1180px)');
+  const activeRef = useRef(null);
+  const started = useRef(false);
+
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('theme', theme); }, [theme]);
+  useEffect(() => { if (ch) document.title = `${ch.persona.name} · Живой собеседник`; }, [ch?.persona.name]);
 
   const toast = useCallback((text, kind = 'info') => {
     const id = Math.random().toString(36).slice(2);
@@ -43,106 +63,178 @@ export default function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000);
   }, []);
 
-  const describeChanges = (changes = []) => changes.map((c) => {
-    const label = state?.adaptation.meta.params[c.target]?.label || (c.target.startsWith('topic:') ? 'тема «' + (state?.adaptation.meta.topics[c.target.slice(6)] || '') + '»' : c.target);
-    return `${label}: ${c.before} → ${c.after}`;
-  }).join(', ');
+  /** Применить ответ сервера: список чатов, состояние текущего персонажа, статус AI. */
+  const apply = useCallback((r) => {
+    if (!r) return;
+    if (r.characters) setCharacters(r.characters);
+    if (r.character && r.character.id === activeRef.current) setCh(r.character);
+    if (r.system) setSystem(r.system);
+  }, []);
 
-  /** Выполнить запрос; state берём из ответа даже при ошибке — так сохранённая переписка всегда на экране. */
-  const run = useCallback(async (kind, fn, onOk) => {
-    setPending(kind);
+  /** Запрос с индикатором; состояние берём из ответа даже при ошибке — сохранённая переписка всегда на экране. */
+  const run = useCallback(async (kind, id, fn, onOk) => {
+    if (kind) setPending({ id, kind });
     try {
       const r = await fn();
-      setState(r.state);
+      apply(r);
       setFatal(null);
       onOk?.(r);
       return r;
     } catch (e) {
-      if (e.state) setState(e.state);
+      apply(e);
       if (e.network) setFatal(e.message);
       else toast(e.message, 'error');
     } finally {
-      setPending(null);
+      if (kind) setPending((p) => (p?.id === id ? null : p));
     }
-  }, [toast]);
+  }, [apply, toast]);
+
+  const openChat = useCallback(async (id) => {
+    activeRef.current = id;
+    setActiveId(id);
+    setNewsDraft(null);
+    try { apply(await api.state(id)); } catch (e) { apply(e); if (e.network) setFatal(e.message); }
+    run('open', id, () => api.open(id), (r) => {
+      if (r.error) toast('Персонаж не смог написать первым: ' + r.error, 'error');
+      if (r.events?.length) toast(`Пока вас не было, произошло событий: ${r.events.length}`);
+    });
+  }, [apply, run, toast]);
 
   useEffect(() => {
-    if (opened.current) return;
-    opened.current = true;
-    api.state().then((r) => setState(r.state)).catch((e) => setFatal(e.message));
-    run('open', api.open, (r) => {
-      if (r.error) toast('Вера не смогла написать первой: ' + r.error, 'error');
-      if (r.events?.length) toast(`Пока вас не было, у Веры произошло событий: ${r.events.length}`);
-    });
-  }, [run, toast]);
+    if (started.current) return;
+    started.current = true;
+    api.bootstrap().then((r) => {
+      setMeta(r.meta);
+      apply(r);
+      if (window.matchMedia('(max-width: 760px)').matches && !PROFILE_TABS.includes(HASH) && HASH !== 'chat') setMobileView('list');
+      openChat(OPEN && r.characters.some((c) => c.id === OPEN) ? OPEN : r.id);
+    }).catch((e) => setFatal(e.message));
+  }, [apply, openChat]);
 
-  if (!state) {
+  if (!ch || !meta) {
     return (
       <div className="splash">
-        {fatal ? <div className="error-box">{fatal}<br /><button onClick={() => location.reload()}>Обновить</button></div> : <div className="typing big"><span /><span /><span /></div>}
+        {fatal ? <div className="error-box">{fatal}<br /><button className="btn" onClick={() => location.reload()}>Обновить</button></div> : <div className="typing big"><span /><span /><span /></div>}
       </div>
     );
   }
 
-  const onSend = (text, newsId) => run('reply', () => api.send(text, newsId), (r) => {
-    const ch = r.reply?.meta?.adaptationChanges;
-    if (ch?.length) toast('Адаптация: ' + describeChanges(ch));
+  const id = ch.id;
+  const myPending = pending?.id === id ? pending.kind : null;
+  const describeChanges = (changes = []) => changes.map((c) => {
+    const label = meta.params[c.target]?.label || (c.target.startsWith('topic:') ? 'тема «' + (meta.topics[c.target.slice(6)] || '') + '»' : c.target);
+    return `${label}: ${c.before} → ${c.after}`;
+  }).join(', ');
+
+  const onSend = (text, newsId) => run('reply', id, () => api.send(id, text, newsId), (r) => {
+    const c = r.reply?.meta?.adaptationChanges;
+    if (c?.length) toast('Адаптация: ' + describeChanges(c));
     if (r.reply?.meta?.fallbackUsed) toast(`Основной AI-провайдер не ответил, ответил запасной: ${r.reply.meta.provider}`, 'warn');
   });
-  const onRetry = (id) => run('reply', () => api.retry(id));
-  const onRate = (id, rating) => run(null, () => api.rate(id, rating), (r) => r.changes?.length && toast('Учтено: ' + describeChanges(r.changes)));
-  const onStyle = (kind) => run(null, () => api.style(kind), (r) => toast(r.limitReached ? 'Уже на границе допустимого диапазона — дальше Вера не меняется, чтобы остаться собой.' : 'Стиль: ' + describeChanges(r.changes), r.limitReached ? 'warn' : 'info'));
-  const onSkip = () => run('skip', api.skip, (r) => r.error && toast('Вера не смогла рассказать: ' + r.error, 'error'));
-  const onReset = (part) => { if (confirm(RESET_TEXT[part])) run(null, () => api.reset(part), () => toast('Сброшено')); };
-  const onToggleFailure = (on) => run(null, () => api.simulateFailure(on), () => toast(on ? 'Сбой AI включён: следующие ответы не придут' : 'Сбой AI выключен', on ? 'warn' : 'info'));
+  const onRetry = (mid) => run('reply', id, () => api.retry(id, mid));
+  const onRate = (mid, rating) => run(null, id, () => api.rate(id, mid, rating), (r) => r.changes?.length && toast('Учтено: ' + describeChanges(r.changes)));
+  const onStyle = (kind) => run(null, id, () => api.style(id, kind), (r) => toast(r.limitReached ? 'Уже на границе допустимого диапазона — дальше персонаж не меняется, чтобы остаться собой.' : 'Стиль: ' + describeChanges(r.changes), r.limitReached ? 'warn' : 'info'));
+  const onSkip = () => run('skip', id, () => api.skip(id), (r) => r.error && toast('Не получилось рассказать: ' + r.error, 'error'));
+  const onReset = (part) => { if (confirm(RESET_TEXT[part])) run(null, id, () => api.reset(id, part), () => toast('Сброшено')); };
+  const onToggleFailure = (on) => run(null, id, () => api.simulateFailure(on), () => toast(on ? 'Сбой AI включён: следующие ответы не придут' : 'Сбой AI выключен', on ? 'warn' : 'info'));
   const onDiscuss = (n) => {
-    setNewsDraft({ newsId: n.id, title: n.title, text: `Видела новость «${n.title}»? Что думаешь?` });
-    setDrawer(false);
+    setNewsDraft({ newsId: n.id, title: n.title, text: `Видел(а) новость «${n.title}»? Что думаешь?` });
+    if (narrow) setMobileView('chat');
+  };
+  const onDelete = async () => {
+    if (!confirm(`Удалить персонажа «${ch.persona.name}» вместе со всей перепиской? Это нельзя отменить.`)) return;
+    try {
+      const r = await api.deleteCharacter(id);
+      setCharacters(r.characters);
+      setProfileOpen(false);
+      toast('Персонаж удалён');
+      openChat(r.id || 'vera');
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const onResetAll = async () => {
+    if (!confirm('Сбросить всё приложение? Ваши персонажи и вся переписка будут удалены. Это нельзя отменить.')) return;
+    try { const r = await api.resetAll(); setCharacters(r.characters); setSettings(false); openChat('vera'); toast('Приложение сброшено'); } catch (e) { toast(e.message, 'error'); }
+  };
+  const onSaved = (r) => {
+    setEditor(null);
+    apply(r);
+    if (editor?.mode === 'new') {
+      toast(r.arcsSource === 'template' ? 'Персонаж создан. AI недоступен — истории взяты из шаблона.' : 'Персонаж создан, его жизнь придумана');
+      openChat(r.id);
+    } else {
+      setCh(r.character);
+      toast(r.arcsRegenerated ? 'Сохранено. Истории придуманы заново.' : 'Сохранено');
+    }
   };
 
-  const failingAll = state.providers.every((p) => p.id === 'mock' || !p.configured);
-  const panel = (
-    <SidePanel
-      state={state} tab={tab} setTab={setTab} pending={pending}
-      onReset={onReset} onSkip={() => { setDrawer(false); onSkip(); }} onDiscuss={onDiscuss} onToggleFailure={onToggleFailure}
-      extraTabs={narrow ? [{ id: 'vera', label: 'Вера', icon: '👩‍🎨' }] : []}
-      renderExtra={(t) => t === 'vera' && <CharacterCard state={state} />}
-    />
-  );
+  const noAI = system.providers.every((p) => p.id === 'mock' || !p.configured);
+  const showProfile = narrow ? mobileView === 'profile' : profileOpen;
+  const openProfile = () => (narrow ? setMobileView('profile') : setProfileOpen((v) => !v));
 
   return (
-    <div className={`app ${narrow ? 'narrow' : 'wide'}`} style={{ '--mood': state.mood.color }}>
-      {fatal && <div className="banner error">{fatal}</div>}
-      {failingAll && !state.simulateFailure && <div className="banner warn">Ключи AI не заданы — работает офлайн-режим (шаблонные ответы). Добавьте бесплатный ключ в <code>.env</code>, см. README.</div>}
-      {state.simulateFailure && <div className="banner error">Включена имитация сбоя AI (вкладка «Диагностика»)</div>}
-
-      {narrow && (
-        <header className="mobile-head">
-          <Avatar mood={state.mood} size={44} />
-          <div className="grow">
-            <b>{state.persona.shortName}</b>
-            <div className="small muted">{state.mood.emoji} {state.mood.label}</div>
-          </div>
-          <button className="chip" onClick={() => { setTab('vera'); setDrawer(true); }}>Внутренний мир</button>
-        </header>
+    <div className={`app ${narrow ? 'narrow' : ''} ${wide ? 'wide' : ''} view-${mobileView}`}>
+      {(fatal || system.simulateFailure || noAI) && (
+        <div className={`banner ${fatal || system.simulateFailure ? 'error' : 'warn'}`}>
+          {fatal || (system.simulateFailure ? 'Включена имитация сбоя AI — ответы не приходят.' : 'AI не настроен — работают офлайн-шаблоны.')}
+          {!fatal && <button className="link" onClick={() => setSettings(true)}>{system.simulateFailure ? 'Выключить' : 'Добавить API-ключ'}</button>}
+        </div>
       )}
-
       <div className="layout">
-        {!narrow && <CharacterCard state={state} />}
-        <Chat
-          state={state} pending={pending} onSend={onSend} onRate={onRate} onRetry={onRetry} onStyle={onStyle} onSkip={onSkip}
-          newsDraft={newsDraft} clearNewsDraft={() => setNewsDraft(null)}
-        />
-        {!narrow && panel}
+        {(!narrow || mobileView === 'list') && (
+          <ChatList
+            characters={characters} activeId={narrow ? null : id} typingId={pending?.kind === 'reply' || pending?.kind === 'open' ? pending.id : null} theme={theme}
+            onSelect={(cid) => { setMobileView('chat'); if (cid !== id) openChat(cid); }}
+            onCreate={() => setEditor({ mode: 'new' })} onMenu={() => setMenu(true)}
+          />
+        )}
+        {(!narrow || mobileView === 'chat') && (
+          <ChatView
+            key={id} ch={ch} meta={meta} pending={myPending} narrow={narrow}
+            onSend={onSend} onRate={onRate} onRetry={onRetry} onStyle={onStyle} onSkip={onSkip}
+            newsDraft={newsDraft} clearNewsDraft={() => setNewsDraft(null)}
+            onBack={() => setMobileView('list')} onProfile={openProfile}
+          />
+        )}
+        {showProfile && (
+          <Profile
+            ch={ch} meta={meta} tab={tab} setTab={setTab} pending={myPending} narrow={narrow}
+            onClose={() => (narrow ? setMobileView('chat') : setProfileOpen(false))}
+            onReset={onReset} onSkip={onSkip} onDiscuss={onDiscuss}
+            onEdit={() => setEditor({ mode: 'edit', ch })} onDelete={onDelete}
+            scrollToTabs={PROFILE_TABS.includes(HASH) && HASH !== 'mood'}
+          />
+        )}
       </div>
 
-      {narrow && drawer && (
-        <div className="drawer-backdrop" onClick={() => setDrawer(false)}>
-          <div className="drawer" onClick={(e) => e.stopPropagation()}>
-            <button className="drawer-close" onClick={() => setDrawer(false)} aria-label="Закрыть">✕</button>
-            {panel}
-          </div>
+      {menu && (
+        <div className="drawer-backdrop" onClick={() => setMenu(false)}>
+          <nav className="drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-hero">
+              <Avatar name={ch.persona.name} photo={ch.persona.photo} size={56} />
+              <b>Живой собеседник</b>
+              <span className="small">AI: {system.providers.filter((p) => p.configured).map((p) => p.label).join(' → ') || 'не настроен'}</span>
+            </div>
+            <button onClick={() => { setMenu(false); setEditor({ mode: 'new' }); }}>👤 Создать персонажа</button>
+            <button onClick={() => { setMenu(false); setSettings(true); }}>🔑 Настройки AI (API-ключи)</button>
+            <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? '☀️ Светлая тема' : '🌙 Тёмная тема'}</button>
+            <button onClick={() => { setMenu(false); openProfile(); }}>ℹ️ Профиль: {ch.persona.shortName}</button>
+            <div className="drawer-foot small muted">Прототип: персонаж с характером, настроением, памятью, своими историями и реальными новостями города.</div>
+          </nav>
         </div>
+      )}
+
+      {editor && (
+        <CharacterEditor
+          initial={editor.mode === 'edit' ? editor.ch : null} temperaments={meta.temperaments}
+          onClose={() => setEditor(null)} onSaved={onSaved} toast={toast}
+        />
+      )}
+      {settings && (
+        <SettingsModal
+          system={system} onClose={() => setSettings(false)} toast={toast}
+          onSaved={() => api.state(id).then(apply).catch(() => {})}
+          onToggleFailure={onToggleFailure} onResetAll={onResetAll}
+        />
       )}
 
       <div className="toasts">{toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}</div>

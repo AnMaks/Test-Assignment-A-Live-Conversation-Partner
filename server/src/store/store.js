@@ -3,7 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createInitialState } from '../core/initialState.js';
+import { createInitialState, createCharacterState, migrateState } from '../core/initialState.js';
+import { getCharacter } from '../core/persona.js';
+import { defaultAdaptation } from '../core/adaptation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = path.resolve(__dirname, '../../data');
@@ -16,11 +18,7 @@ export class Store {
 
   load() {
     try {
-      if (fs.existsSync(this.file)) {
-        const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-        // Мягкая миграция: недостающие поля берём из начального состояния
-        return { ...createInitialState(), ...raw };
-      }
+      if (fs.existsSync(this.file)) return migrateState(JSON.parse(fs.readFileSync(this.file, 'utf8')));
     } catch (e) {
       // Повреждённый файл не удаляем, а откладываем в сторону
       const bak = this.file.replace(/\.json$/, `.${Date.now()}.bak`);
@@ -44,15 +42,30 @@ export class Store {
     return this.state;
   }
 
-  reset(part) {
-    const fresh = createInitialState();
-    if (!part || part === 'all') this.state = fresh;
-    else if (part === 'adaptation') this.state.adaptation = fresh.adaptation;
-    else if (part === 'mood') this.state.mood = fresh.mood;
-    else if (part === 'memory') this.state.memory = fresh.memory;
-    else if (part === 'stories') { this.state.stories = fresh.stories; }
-    else throw new Error('Неизвестная часть состояния: ' + part);
+  /** Сбросить часть состояния одного персонажа. Устойчивые черты и арки не трогаются. */
+  resetCharacter(id, part = 'all') {
+    const ch = getCharacter(this.state, id);
+    if (!ch) throw Object.assign(new Error('Персонаж не найден'), { status: 404 });
+    const fresh = createCharacterState(ch.persona, ch.arcs);
+    const rec = ch.rec;
+    if (part === 'all') {
+      const keep = { id: rec.id, builtin: rec.builtin, persona: rec.persona, arcs: rec.arcs, arcsSource: rec.arcsSource };
+      for (const k of Object.keys(rec)) delete rec[k];
+      Object.assign(rec, keep, fresh);
+    } else if (part === 'adaptation') rec.adaptation = defaultAdaptation();
+    else if (part === 'mood') rec.mood = fresh.mood;
+    else if (part === 'memory') rec.memory = fresh.memory;
+    else if (part === 'stories') {
+      rec.stories = fresh.stories;
+      rec.memory.timeline = [];
+      rec.memory.friends = fresh.memory.friends;
+    } else throw Object.assign(new Error('Неизвестная часть состояния: ' + part), { status: 400 });
     this.save();
-    return this.state;
+  }
+
+  /** Полный сброс приложения (все персонажи пользователя удаляются). */
+  resetAll() {
+    this.state = createInitialState();
+    this.save();
   }
 }

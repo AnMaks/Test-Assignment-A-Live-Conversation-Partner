@@ -1,20 +1,20 @@
 // Адаптация стиля общения. Меняет ТОЛЬКО параметры стиля в жёстких границах.
-// Личность (persona.json) адаптация не трогает: Вера остаётся ироничной и прямолинейной,
+// Личность (persona) адаптация не трогает: персонаж остаётся ироничной и прямолинейной,
 // даже если пользователь просит «серьёзнее» — юмор просто станет реже.
 
 export const PARAMS = {
-  initiative: { label: 'Инициатива', hint: 'как часто Вера сама поднимает темы', start: 0.6, min: 0.2, max: 0.9 },
+  initiative: { label: 'Инициатива', hint: 'как часто персонаж сам поднимает темы', start: 0.6, min: 0.2, max: 0.9 },
   verbosity: { label: 'Длина ответов', hint: 'короче ↔ подробнее', start: 0.5, min: 0.2, max: 0.8 },
   humor: { label: 'Юмор', hint: 'серьёзнее ↔ больше шуток', start: 0.6, min: 0.3, max: 0.9 },
-  questions: { label: 'Вопросы', hint: 'как часто Вера задаёт встречные вопросы', start: 0.5, min: 0.2, max: 0.8 },
+  questions: { label: 'Вопросы', hint: 'как часто персонаж задаёт встречные вопросы', start: 0.5, min: 0.2, max: 0.8 },
 };
 
 export const TOPICS = {
-  art: 'работа и рисование',
-  city: 'Петербург и прогулки',
-  friends: 'друзья и соседи',
+  work: 'работа и дела',
+  city: 'город и прогулки',
+  friends: 'друзья и близкие',
   news: 'новости города',
-  music: 'музыка и группа Лёши',
+  hobby: 'увлечения',
   user_life: 'жизнь собеседника',
 };
 export const TOPIC_LIMITS = { start: 1, min: 0.3, max: 2 };
@@ -78,21 +78,21 @@ export function applyStyleFeedback(ad, kind, signal = 'кнопка') {
   return [changeParam(ad, r.param, r.delta, signal, `«${r.label}»`)].filter(Boolean);
 }
 
-/** 👍 / 👎 на конкретном сообщении Веры. */
+/** 👍 / 👎 на конкретном сообщении персонажа. */
 export function applyRating(ad, { rating, topic, wasInitiative }) {
   const out = [];
   if (rating > 0) {
     if (topic) out.push(changeTopic(ad, topic, +0.1, '👍', `понравился ответ на тему «${TOPICS[topic]}»`));
-    if (wasInitiative) out.push(changeParam(ad, 'initiative', +0.03, '👍', 'понравилась тема, которую Вера подняла сама'));
+    if (wasInitiative) out.push(changeParam(ad, 'initiative', +0.03, '👍', 'понравилась тема, которую персонаж поднял сам'));
   } else if (rating < 0) {
     if (topic) out.push(changeTopic(ad, topic, -0.15, '👎', `не понравился ответ на тему «${TOPICS[topic]}»`));
-    if (wasInitiative) out.push(changeParam(ad, 'initiative', -0.05, '👎', 'не понравилась тема, которую Вера подняла сама'));
+    if (wasInitiative) out.push(changeParam(ad, 'initiative', -0.05, '👎', 'не понравилась тема, которую персонаж поднял сам'));
   }
   return out.filter(Boolean);
 }
 
 /**
- * Неявные сигналы: как пользователь отреагировал на тему, которую Вера подняла сама,
+ * Неявные сигналы: как пользователь отреагировал на тему, которую персонаж поднял сам,
  * и какой длины он пишет.
  */
 export function applyImplicitSignals(ad, { userText, pendingInitiative, analysisTopics = [], recentUserLengths = [] }) {
@@ -106,14 +106,14 @@ export function applyImplicitSignals(ad, { userText, pendingInitiative, analysis
     const engaged = onTopic && len >= 20;
     const ignored = !onTopic && (len < 25 || otherTopic);
     if (engaged) {
-      out.push(changeTopic(ad, t, +0.1, 'вовлечённость', `поддержал тему «${TOPICS[t]}», которую подняла Вера`));
-      out.push(changeParam(ad, 'initiative', +0.02, 'вовлечённость', 'инициатива Веры встречена с интересом'));
+      out.push(changeTopic(ad, t, +0.1, 'вовлечённость', `поддержал тему «${TOPICS[t]}», которую поднял персонаж`));
+      out.push(changeParam(ad, 'initiative', +0.02, 'вовлечённость', 'инициатива персонажа встречена с интересом'));
     } else if (ignored) {
       out.push(changeTopic(ad, t, -0.05, 'игнор темы', `не поддержал тему «${TOPICS[t]}» (ответил коротко или о другом)`));
-      out.push(changeParam(ad, 'initiative', -0.03, 'игнор темы', 'инициатива Веры осталась без отклика'));
+      out.push(changeParam(ad, 'initiative', -0.03, 'игнор темы', 'инициатива персонажа осталась без отклика'));
     }
   }
-  // Пользователь стабильно пишет коротко → Вера тоже чуть сокращает ответы (не ниже 0.35)
+  // Пользователь стабильно пишет коротко → персонаж тоже чуть сокращает ответы (не ниже 0.35)
   const lens = [...recentUserLengths, len].slice(-5);
   if (lens.length >= 4) {
     const avg = lens.reduce((a, b) => a + b, 0) / lens.length;

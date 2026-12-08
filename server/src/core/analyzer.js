@@ -28,11 +28,11 @@ const TONE_WORDS = {
 };
 
 const TOPIC_WORDS = {
-  art: W('(рису|обложк|иллюстр|скетч|художни|заказ|<B>арт)'),
+  work: W('(работ|рису|обложк|иллюстр|скетч|художни|заказ|клиент|проект|дедлайн|офис|смен[аеуы]|<B>арт)'),
   city: W('(петербург|питер|<B>спб<E>|<B>нев[аыу]<E>|метро|улиц|двор|прогул|погод|карповк|<B>мост)'),
-  friends: W('(лёш|<B>леш|<B>даш|марин|сосед|<B>друг|подруг|пиксел|<B>кот)'),
+  friends: W('(сосед|<B>друг|<B>друз|подруг|<B>кот<E>|кошк|собак|питом|родител|<B>мам|<B>пап|брат|сестр)'),
   news: W('(новост|слышал|произошл|пишут|в городе|<B>сми<E>|стать)'),
-  music: W('(музык|групп|фестивал|концерт|песн|барабан)'),
+  hobby: W('(музык|групп|фестивал|концерт|песн|барабан|хобби|увлеч|игр|кино|фильм|книг|спорт|бег|велосипед|настолк|рыбал|готов)'),
   user_life: W('<B>(я|мне|меня|мой|моя|у меня)<E>'),
 };
 
@@ -66,7 +66,7 @@ function normalizeFact(s) {
     .replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 }
 
-export function heuristicAnalysis(text) {
+export function heuristicAnalysis(text, persona = null) {
   // Убираем просьбы о стиле, чтобы «покороче» не путалось с фактами
   const newFacts = [];
   for (const re of FACT_PATTERNS) {
@@ -76,6 +76,10 @@ export function heuristicAnalysis(text) {
   let tone = 'neutral';
   for (const t of ['rude', 'sad', 'funny', 'excited', 'warm']) if (TONE_WORDS[t].test(text)) { tone = t; break; }
   const topics = Object.entries(TOPIC_WORDS).filter(([, re]) => re.test(text)).map(([k]) => k);
+  // Имена близких конкретного персонажа (и питомца) — тоже тема «друзья»
+  const names = [...(persona?.friends || []).map((f) => f.name), persona?.pet?.name].filter(Boolean)
+    .map((n) => n.split(/\s+/)[0].slice(0, Math.max(3, n.split(/\s+/)[0].length - 1)).toLowerCase());
+  if (!topics.includes('friends') && names.some((n) => text.toLowerCase().includes(n))) topics.push('friends');
   const styleFeedback = Object.entries(STYLE_WORDS).filter(([, re]) => re.test(text)).map(([k]) => k);
   return {
     newFacts,
@@ -99,9 +103,9 @@ const ANALYSIS_PROMPT = `Ты — модуль анализа реплик в ч
 Пример ответа: {"newFacts":["Работает врачом"],"tone":"sad","topics":["user_life"],"styleFeedback":[],"userEmotionGuess":"возможно, устал после смены","asksAboutNews":false}
 Не выдумывай факты. Уже известные факты не повторяй: KNOWN`;
 
-export async function analyzeMessage(text, { knownFacts = [], history = [] } = {}) {
-  const h = heuristicAnalysis(text);
-  const lastVera = history.filter((m) => m.role === 'assistant').at(-1)?.text;
+export async function analyzeMessage(text, { knownFacts = [], history = [], persona = null } = {}) {
+  const h = heuristicAnalysis(text, persona);
+  const lastReply = history.filter((m) => m.role === 'assistant').at(-1)?.text;
   try {
     const res = await chat({
       json: true,
@@ -110,10 +114,10 @@ export async function analyzeMessage(text, { knownFacts = [], history = [] } = {
       maxTokens: 300,
       messages: [
         // Историю не передаём отдельными репликами: иначе модель приписывает последнему сообщению старые просьбы.
-        // Достаточно последней реплики Веры как контекста (чтобы понять ответы вида «да, слышал»).
+        // Достаточно последней реплики персонажа как контекста (чтобы понять ответы вида «да, слышал»).
         { role: 'system', content: ANALYSIS_PROMPT.replace('KNOWN', JSON.stringify(knownFacts.slice(-20)))
-          + (lastVera ? `
-Контекст (НЕ анализировать): предыдущая реплика собеседницы: «${lastVera.slice(0, 300)}»` : '') },
+          + (lastReply ? `
+Контекст (НЕ анализировать): предыдущая реплика собеседника: «${lastReply.slice(0, 300)}»` : '') },
         { role: 'user', content: `Сообщение для анализа: «${text}»` },
       ],
       mock: { kind: 'analysis', analysis: h },

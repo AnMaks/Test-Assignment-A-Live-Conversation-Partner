@@ -7,13 +7,19 @@ import path from 'node:path';
 import { applyMoodChange, decayMood, moodLabel, MAX_STEP } from '../src/core/mood.js';
 import { defaultAdaptation, applyStyleFeedback, applyRating, applyImplicitSignals, PARAMS, styleInstructions } from '../src/core/adaptation.js';
 import { advanceStories, stepsForPause } from '../src/core/stories.js';
-import { createInitialState } from '../src/core/initialState.js';
 import { heuristicAnalysis, isDuplicateFact } from '../src/core/analyzer.js';
-import { persona, storyArcs } from '../src/core/persona.js';
+import { BUILTIN, normalizePersona } from '../src/core/persona.js';
+import { createInitialState as _ci, migrateState } from '../src/core/initialState.js';
+import { templateArcs, validateArcs } from '../src/core/characters.js';
+import { mockReply } from '../src/llm/mock.js';
+
+const persona = BUILTIN.vera.persona;
+const storyArcs = BUILTIN.vera.arcs;
+const vera = () => _ci().characters.vera;
 import { Store } from '../src/store/store.js';
 
 test('настроение: изменение журналируется с причиной и ограничено MAX_STEP', () => {
-  const mood = createInitialState().mood;
+  const mood = vera().mood;
   const e = applyMoodChange(mood, { source: 'test', reason: 'огромное событие', dValence: 5, dEnergy: -5 });
   assert.equal(e.reason, 'огромное событие');
   assert.equal(e.dValence, MAX_STEP);
@@ -22,7 +28,7 @@ test('настроение: изменение журналируется с п�
 });
 
 test('настроение: значения не выходят за границы', () => {
-  const mood = createInitialState().mood;
+  const mood = vera().mood;
   for (let i = 0; i < 20; i++) applyMoodChange(mood, { source: 't', reason: 'r', dValence: -0.3, dEnergy: -0.3 });
   assert.equal(mood.valence, -1);
   assert.equal(mood.energy, 0);
@@ -30,10 +36,10 @@ test('настроение: значения не выходят за грани
 });
 
 test('настроение: со временем возвращается к базовой линии характера', () => {
-  const mood = createInitialState().mood;
+  const mood = vera().mood;
   applyMoodChange(mood, { source: 't', reason: 'r', dValence: -0.3 });
   const before = Math.abs(mood.valence - persona.baselineMood.valence);
-  decayMood(mood, 24);
+  decayMood(mood, 24, persona.baselineMood);
   const after = Math.abs(mood.valence - persona.baselineMood.valence);
   assert.ok(after < before, 'должно приблизиться к базе');
   assert.equal(mood.log.at(-1).source, 'time');
@@ -64,8 +70,8 @@ test('адаптация: каждое изменение имеет сигна�
 
 test('адаптация: 👍/👎 меняют важность темы и инициативу', () => {
   const ad = defaultAdaptation();
-  applyRating(ad, { rating: 1, topic: 'art', wasInitiative: true });
-  assert.ok(ad.topicWeights.art > 1);
+  applyRating(ad, { rating: 1, topic: 'work', wasInitiative: true });
+  assert.ok(ad.topicWeights.work > 1);
   assert.ok(ad.params.initiative > PARAMS.initiative.start);
   applyRating(ad, { rating: -1, topic: 'news', wasInitiative: false });
   assert.ok(ad.topicWeights.news < 1);
@@ -73,16 +79,16 @@ test('адаптация: 👍/👎 меняют важность темы и и
 
 test('адаптация: неявные сигналы — поддержал тему / проигнорировал', () => {
   const ad = defaultAdaptation();
-  applyImplicitSignals(ad, { userText: 'О, расскажи подробнее про обложку, очень интересно!', pendingInitiative: { topic: 'art' }, analysisTopics: ['art'] });
-  assert.ok(ad.topicWeights.art > 1);
-  applyImplicitSignals(ad, { userText: 'ок', pendingInitiative: { topic: 'music' }, analysisTopics: [] });
-  assert.ok(ad.topicWeights.music < 1);
+  applyImplicitSignals(ad, { userText: 'О, расскажи подробнее про обложку, очень интересно!', pendingInitiative: { topic: 'work' }, analysisTopics: ['work'] });
+  assert.ok(ad.topicWeights.work > 1);
+  applyImplicitSignals(ad, { userText: 'ок', pendingInitiative: { topic: 'hobby' }, analysisTopics: [] });
+  assert.ok(ad.topicWeights.hobby < 1);
 });
 
 test('истории: шаги идут строго по порядку и связаны с изменением настроения', () => {
-  const s = createInitialState();
+  const s = vera();
   const total = storyArcs.reduce((n, a) => n + a.steps.length, 0);
-  const evs = advanceStories(s, total + 5, { rnd: () => 0.42 });
+  const evs = advanceStories(s, storyArcs, total + 5, { rnd: () => 0.42 });
   assert.equal(evs.length, total, 'после окончания всех арок новые события не придумываются');
   for (const arc of storyArcs) {
     const steps = s.memory.timeline.filter((e) => e.arcId === arc.id).map((e) => e.step);
@@ -112,16 +118,68 @@ test('анализатор: факты, тон и просьбы о стиле �
 test('хранилище: состояние сохраняется на диск и переживает перезапуск', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vera-')), 'state.json');
   const st = new Store(file);
-  st.update((s) => { s.messages.push({ id: 'u1', role: 'user', text: 'привет', status: 'failed' }); });
+  st.update((s) => { s.characters.vera.messages.push({ id: 'u1', role: 'user', text: 'привет', status: 'failed' }); });
   const again = new Store(file);
-  assert.equal(again.state.messages[0].text, 'привет');
-  again.reset('adaptation');
-  assert.equal(new Store(file).state.messages.length, 1, 'сброс адаптации не трогает переписку');
+  assert.equal(again.state.characters.vera.messages[0].text, 'привет');
+  again.resetCharacter('vera', 'adaptation');
+  assert.equal(new Store(file).state.characters.vera.messages.length, 1, 'сброс адаптации не трогает переписку');
 });
 
 test('хранилище: повреждённый файл не роняет приложение', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vera-')), 'state.json');
   fs.writeFileSync(file, '{ broken');
   const st = new Store(file);
-  assert.deepEqual(st.state.messages, []);
+  assert.deepEqual(st.state.characters.vera.messages, []);
+});
+
+test('миграция: состояние v1 (одна Вера) переносится без потери переписки и тем', () => {
+  const v1 = { version: 1, messages: [{ id: 'u1', role: 'user', text: 'старое', status: 'ok' }], mood: vera().mood,
+    memory: { user: [{ id: 'f', text: 'Зовут Андрей' }], friends: {}, timeline: [{ id: 'e1', topic: 'art' }] },
+    stories: { progress: {}, day: 3 }, adaptation: { params: { initiative: 0.5, verbosity: 0.35, humor: 0.6, questions: 0.5 }, topicWeights: { art: 1.4, music: 0.7 }, log: [] },
+    session: {}, discussedNews: [] };
+  const s = migrateState(v1);
+  assert.equal(s.version, 2);
+  const r = s.characters.vera;
+  assert.equal(r.messages[0].text, 'старое');
+  assert.equal(r.adaptation.topicWeights.work, 1.4);
+  assert.equal(r.adaptation.topicWeights.hobby, 0.7);
+  assert.equal(r.memory.timeline[0].topic, 'work');
+});
+
+test('свой персонаж: проверка полей и темперамент задаёт базовое настроение', () => {
+  assert.throws(() => normalizePersona({}), /имя/);
+  const p = normalizePersona({ name: 'Игорь Петров', gender: 'm', age: 300, temperament: 'energetic', interests: 'рыбалка, шахматы', photo: 'https://evil.example/x.jpg', friends: [{ name: 'Саша', relation: 'брат' }, { name: '' }] });
+  assert.equal(p.shortName, 'Игорь');
+  assert.equal(p.age, 30, 'возраст вне границ заменяется');
+  assert.equal(p.photo, null, 'чужие ссылки на фото не принимаются');
+  assert.deepEqual(p.interests, ['рыбалка', 'шахматы']);
+  assert.equal(p.friends.length, 1);
+  assert.equal(p.friends[0].id, 'f1');
+  assert.equal(p.baselineMood.energy, 0.75);
+});
+
+test('свой персонаж: шаблонные арки проходят ту же проверку, что и арки от AI', () => {
+  const p = normalizePersona({ name: 'Игорь', gender: 'm', friends: [{ name: 'Саша', relation: 'брат' }], interests: ['рыбалка'] });
+  const arcs = validateArcs(templateArcs(p), p);
+  assert.ok(arcs.length >= 3);
+  assert.ok(arcs.some((a) => a.friend === 'f1'));
+  for (const a of arcs) for (const st of a.steps) assert.ok(Math.abs(st.mood.valence) <= 0.3 && st.firstPerson);
+  // от модели: настроение обрезается, неизвестная тема и чужой друг отбрасываются
+  const v = validateArcs([
+    { title: 'A', topic: 'зло', friend: 'x', steps: [1, 2, 3].map(() => ({ summary: 's', mood: { valence: 5 } })) },
+    { title: 'B', topic: 'hobby', steps: [1, 2, 3].map(() => ({ summary: 's' })) },
+  ], p);
+  assert.equal(v[0].topic, 'work');
+  assert.equal(v[0].friend, null);
+  assert.equal(v[0].steps[0].mood.valence, 0.3);
+});
+
+test('офлайн-модель говорит от лица любого персонажа и в его роде', () => {
+  const p = normalizePersona({ name: 'Игорь', gender: 'm', occupation: 'Повар', city: 'Казань' });
+  const hi = mockReply({ kind: 'opener', persona: p, hoursAway: Infinity, mood: { id: 'calm' } });
+  assert.match(hi, /Я Игорь/);
+  assert.doesNotMatch(hi, /Вера|Пиксел/);
+  const r = mockReply({ kind: 'reply', persona: p, userText: 'давай короче', analysis: { styleFeedback: ['shorter'] } });
+  assert.match(r, /Понял/);
+  assert.throws(() => mockReply({ kind: 'none' }));
 });

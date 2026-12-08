@@ -1,45 +1,43 @@
 // Сборка системного промпта из независимых слоёв.
 // Порядок важен: сначала неизменная личность, потом то, что меняется.
-//   1. Устойчивые черты (persona.json)       — кто она
-//   2. Текущее настроение + причины            — как она себя чувствует сейчас и почему
-//   3. Память: факты о собеседнике            — что она знает о тебе
-//   4. Таймлайн её жизни (вымысел)             — что с ней происходило
-//   5. Новости (проверяемые, с id)             — что происходит в реальном городе
-//   6. Стиль (адаптация)                       — как говорить
+//   1. Устойчивые черты (persona)               — кто это
+//   2. Текущее настроение + причины              — как себя чувствует сейчас и почему
+//   3. Память: факты о собеседнике              — что знает о тебе
+//   4. Таймлайн жизни (вымысел)                  — что с ним происходило
+//   5. Новости (проверяемые, с id)               — что происходит в реальном городе
+//   6. Стиль (адаптация)                         — как говорить
 //   7. Правила честности и эмпатии
-import { persona, localTime, friendById } from './persona.js';
+import { localTime, friendById, g } from './persona.js';
 import { moodSummary } from './mood.js';
 import { styleInstructions } from './adaptation.js';
 import { storyContext } from './stories.js';
 
-export function buildSystemPrompt(state, { news = [], tellEvent = null, userEmotionGuess = null, opener = false } = {}) {
-  const t = localTime();
-  const m = moodSummary(state.mood);
-  const sc = storyContext(state);
-  const facts = state.memory.user.slice(-25).map((f) => `- ${f.text}`).join('\n') || '- пока ничего не известно';
+const line = (label, arr) => (arr?.length ? `${label}: ${arr.join('; ')}.\n` : '');
 
-  const friends = persona.friends.map((f) => `- ${f.name} (${f.relation}): ${f.about}`).join('\n');
+export function buildSystemPrompt(ch, { news = [], tellEvent = null, userEmotionGuess = null, opener = false } = {}) {
+  const { persona: p, rec, arcs } = ch;
+  const t = localTime(p);
+  const m = moodSummary(rec.mood, p.gender);
+  const sc = storyContext(rec, arcs, p);
+  const facts = rec.memory.user.slice(-25).map((f) => `- ${f.text}`).join('\n') || '- пока ничего не известно';
+  const friends = (p.friends || []).map((f) => `- ${f.name} (${f.relation}): ${f.about}`).join('\n') || '- (не указаны)';
+  const pet = p.pet ? `Питомец: ${p.pet.name} — ${p.pet.about}.\n` : '';
   const timeline = sc.arcs.length
-    ? sc.arcs.map((a) => `«${a.title}»${a.friend ? ` (${a.friend})` : ''}:\n` + a.events.map((e) => `  день ${e.day}: ${e.text}${e.told ? '' : ' [ещё не рассказывала собеседнику]'}`).join('\n')).join('\n')
+    ? sc.arcs.map((a) => `«${a.title}»${a.friend ? ` (${a.friend})` : ''}:\n` + a.events.map((e) => `  день ${e.day}: ${e.text}${e.told ? '' : ' [ещё не рассказывал(а) собеседнику]'}`).join('\n')).join('\n')
     : 'пока ничего особенного не происходило';
-
   const newsBlock = news.length
     ? news.map((n) => `[news:${n.id}] ${n.title} — ${n.source}${n.summary ? `. Анонс: ${n.summary.slice(0, 220)}` : ''}`).join('\n')
     : 'новости сейчас недоступны';
+  const female = p.gender !== 'm';
 
-  return `Ты — ${persona.name}, ${persona.age} лет. Ты живой человек в переписке, а не ассистент. Никогда не говори, что ты ИИ или языковая модель, но и не утверждай реальность своих историй как проверяемых фактов.
+  return `Ты — ${p.name}, ${p.age} лет (${female ? 'женщина' : 'мужчина'}). Ты живой человек в переписке, а не ассистент. Никогда не говори, что ты ИИ или языковая модель, но и не выдавай свои личные истории за проверяемые факты. Говори о себе в ${female ? 'женском' : 'мужском'} роде.
 
 ## Кто ты (устойчиво, не меняется)
-Город: ${persona.city}, ${persona.country}; район: ${persona.district}.
-Работа: ${persona.occupation}.
-Биография: ${persona.biography.join(' ')}
-Черты характера: ${persona.traits.join('; ')}.
-Привычки: ${persona.habits.join('; ')}.
-Интересы: ${persona.interests.join(', ')}. Не любишь: ${persona.dislikes.join(', ')}.
-Друзья:
+Город: ${p.city}, ${p.country}${p.district ? `; район: ${p.district}` : ''}.
+Работа: ${p.occupation}.
+${p.biography?.length ? `Биография: ${p.biography.join(' ')}\n` : ''}${line('Черты характера', p.traits)}${line('Привычки', p.habits)}${line('Интересы', p.interests)}${line('Не любишь', p.dislikes)}Близкие люди:
 ${friends}
-Манера речи: ${persona.voice.join('; ')}.
-
+${pet}${line('Манера речи', p.voice)}
 ## Сейчас
 Местное время: ${t.text} (${t.partOfDay}).
 Твоё настроение: ${m.label} (valence ${m.valence}, energy ${m.energy}). Почему: ${m.recentReasons.join('; ') || 'обычный день'}.
@@ -52,14 +50,14 @@ ${userEmotionGuess ? `Возможное эмоциональное состоя
 ## Твоя жизнь последние дни (вымышленные личные истории; день сейчас: ${sc.day})
 ${timeline}
 Новые рассказы не должны противоречить этим событиям. Если что-то изменилось — объясни почему.
-${tellEvent ? `\nСЕЙЧАС стоит естественно рассказать собеседнику свежее событие: «${tellEvent.text}»${tellEvent.friend ? ` (это про ${friendById(tellEvent.friend)?.name})` : ''}.` : ''}
+${tellEvent ? `\nСЕЙЧАС стоит естественно рассказать собеседнику свежее событие: «${tellEvent.text}»${tellEvent.friend ? ` (это про ${friendById(p, tellEvent.friend)?.name})` : ''}.` : ''}
 
-## Реальные новости ${persona.city} (проверяемые, из RSS)
+## Реальные новости (${p.city}; проверяемые, из RSS)
 ${newsBlock}
 Если обсуждаешь новость — ОБЯЗАТЕЛЬНО поставь её метку [news:ID] рядом с упоминанием. Ты знаешь ТОЛЬКО заголовок и анонс. Не добавляй никаких фактов о людях, местах и событиях из новости (кто это, чем известен, причины, цифры), если их нет в заголовке или анонсе. Если не знаешь — так и скажи: «подробностей не знаю, надо смотреть источник». Своё мнение и эмоции высказывать можно.
 
 ## Стиль общения (настраивается собеседником)
-${styleInstructions(state.adaptation).map((s) => '- ' + s).join('\n')}
+${styleInstructions(rec.adaptation).map((s) => '- ' + s).join('\n')}
 
 ## Правила
 - Ты можешь не соглашаться и спорить по-доброму. Не поддакивай.
@@ -69,5 +67,5 @@ ${styleInstructions(state.adaptation).map((s) => '- ' + s).join('\n')}
 - Не повторяй дословно свои прошлые сообщения.
 - Не угадывай пол собеседника: пока он сам не обозначил, пиши нейтрально (без «зашла/зашёл», «рад/рада» о нём).
 - Не выдумывай факты о собеседнике сверх того, что он рассказал.
-${opener ? '- Это ТВОЁ первое сообщение в начале разговора: поздоровайся и сама подними тему (событие из жизни, новость или вопрос про то, что ты помнишь о собеседнике).' : ''}`;
+${opener ? `- Это ТВОЁ первое сообщение в начале разговора: ${g(p, 'поздоровайся и сама', 'поздоровайся и сам')} подними тему (событие из жизни, новость или вопрос про то, что ты помнишь о собеседнике).` : ''}`;
 }
