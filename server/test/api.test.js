@@ -10,6 +10,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vera-api-'));
 process.env.STATE_FILE = path.join(tmp, 'state.json');
 process.env.SETTINGS_FILE = path.join(tmp, 'settings.json');
 process.env.UPLOADS_DIR = path.join(tmp, 'uploads');
+process.env.ACCOUNTS_FILE = path.join(tmp, 'accounts.json');
+process.env.USERS_DIR = path.join(tmp, 'users');
+process.env.TELEGRAM_BOT_TOKEN = '';
 process.env.LLM_PROVIDER = 'mock';
 process.env.LLM_FALLBACKS = '';
 process.env.NEWS_LIVE = '0';
@@ -19,11 +22,32 @@ const { app } = await import('../src/index.js');
 let server, base;
 before(async () => { server = app.listen(0); await new Promise((r) => server.once('listening', r)); base = `http://localhost:${server.address().port}/api`; });
 after(() => server.close());
-const call = async (method, p, body) => {
-  const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+// Простая «банка» cookie: текущая сессия, от имени которой идут запросы
+let cookie = '';
+const call = async (method, p, body, { jar = true } = {}) => {
+  const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', ...(jar && cookie ? { Cookie: cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const set = r.headers.get('set-cookie');
+  if (jar && set) cookie = set.split(';')[0];
   return { status: r.status, ...(await r.json()) };
 };
 const post = (p, b) => call('POST', p, b || {});
+
+test('аккаунты: без входа нельзя, первый аккаунт — администратор, пароль проверяется', async () => {
+  assert.equal((await call('GET', '/bootstrap')).status, 401);
+  assert.equal((await call('GET', '/health')).status, 200);
+  assert.equal((await post('/auth/register', { login: 'ab', password: '123456' })).status, 400, 'слишком короткий логин');
+  const reg = await post('/auth/register', { login: 'Andrey', password: 'secret1', name: 'Андрей' });
+  assert.equal(reg.status, 200);
+  assert.equal(reg.user.login, 'andrey');
+  assert.equal(reg.user.admin, true);
+  assert.ok(!JSON.stringify(reg).includes('secret1'));
+  const stored = fs.readFileSync(process.env.ACCOUNTS_FILE, 'utf8');
+  assert.ok(!stored.includes('secret1'), 'пароль хранится только хэшем');
+  assert.equal((await post('/auth/register', { login: 'andrey', password: 'другой1' })).status, 409);
+  assert.equal((await post('/auth/login', { login: 'andrey', password: 'wrong!!' }, { jar: false })).status, 401);
+  const me = await call('GET', '/auth/me');
+  assert.equal(me.user.name, 'Андрей');
+});
 
 test('сценарий Веры: знакомство → память → прошёл день → сбой → повтор → адаптация', async () => {
   const boot = await call('GET', '/bootstrap');
@@ -114,4 +138,21 @@ test('загрузка фото: только картинки до 2 МБ', asy
   assert.equal((await post('/uploads', { dataUrl: 'data:text/html;base64,PGI+' })).status, 400);
   const gal = await call('GET', '/avatars/gallery');
   assert.ok(gal.items.length > 5);
+});
+
+test('у каждого аккаунта свои персонажи и переписка; AI-ключи меняет только администратор', async () => {
+  const admin = cookie;
+  const reg = await post('/auth/register', { login: 'olga', password: 'secret2' });
+  assert.equal(reg.user.admin, false);
+  const boot = await call('GET', '/bootstrap');
+  assert.deepEqual(boot.characters.map((c) => c.id), ['vera'], 'у нового аккаунта только Вера');
+  const vera = await call('GET', '/characters/vera/state');
+  assert.equal(vera.character.messages.length, 0, 'переписка Андрея не видна Ольге');
+  assert.equal((await call('PUT', '/settings', { order: ['mock'] })).status, 403);
+  assert.equal((await post('/debug/simulate-failure', { on: true })).status, 403);
+  assert.equal((await post('/telegram/link')).status, 409, 'без токена бота привязка недоступна');
+  await post('/auth/logout');
+  assert.equal((await call('GET', '/bootstrap')).status, 401, 'после выхода сессия недействительна');
+  cookie = admin;
+  assert.ok((await call('GET', '/characters/vera/state')).character.messages.length > 0);
 });

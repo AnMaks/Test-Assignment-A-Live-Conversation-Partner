@@ -8,6 +8,8 @@ import CharacterEditor from './components/CharacterEditor.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import Discover from './components/Discover.jsx';
 import NavRail from './components/NavRail.jsx';
+import AuthScreen from './components/AuthScreen.jsx';
+import AccountModal from './components/AccountModal.jsx';
 
 function useMedia(q) {
   const [m, setM] = useState(() => window.matchMedia(q).matches);
@@ -28,7 +30,7 @@ const RESET_TEXT = {
   stories: 'Начать истории персонажа заново?',
 };
 
-// Ссылкой можно открыть сразу нужный экран: #discover (каталог, он же стартовый), #adapt, #mood, #memory, #stories, #news (профиль), #settings, #new, #chat;
+// Ссылкой можно открыть сразу нужный экран: #discover (каталог, он же стартовый), #adapt, #mood, #memory, #stories, #news (профиль), #settings, #account, #new, #chat;
 // ?open=<id> — чат с конкретным персонажем (удобно для скриншотов)
 const HASH = location.hash.slice(1);
 const OPEN = new URLSearchParams(location.search).get('open');
@@ -50,6 +52,9 @@ export default function App() {
   const [editor, setEditor] = useState(HASH === 'new' ? { mode: 'new' } : null);
   const [settings, setSettings] = useState(HASH === 'settings');
   const [menu, setMenu] = useState(false);
+  const [me, setMe] = useState(null); // { user, telegram }
+  const [auth, setAuth] = useState(null); // нужен вход: { hasUsers }
+  const [account, setAccount] = useState(HASH === 'account');
   const [view, setView] = useState(START_VIEW); // 'discover' — каталог, 'chat' — переписка
   const [newsDraft, setNewsDraft] = useState(null);
   const [theme, setTheme] = useState(() => new URLSearchParams(location.search).get('theme') || localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
@@ -58,6 +63,10 @@ export default function App() {
   const activeRef = useRef(null);
   const started = useRef(false);
   const opened = useRef(new Set()); // с кем в этой вкладке уже начата сессия
+  const pendingRef = useRef(null);
+  const chRef = useRef(null);
+  pendingRef.current = pending;
+  chRef.current = ch;
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('theme', theme); }, [theme]);
   useEffect(() => { if (ch) document.title = `${ch.persona.name} · Живой собеседник`; }, [ch?.persona.name]);
@@ -86,6 +95,7 @@ export default function App() {
       onOk?.(r);
       return r;
     } catch (e) {
+      if (e.auth) { setAuth({ hasUsers: true }); return; }
       apply(e);
       if (e.network) setFatal(e.message);
       else toast(e.message, 'error');
@@ -110,18 +120,44 @@ export default function App() {
     });
   }, [select, run, toast]);
 
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
+  const boot = useCallback(() => {
+    opened.current = new Set();
     api.bootstrap().then((r) => {
+      setMe({ user: r.user, telegram: r.telegram });
       setMeta(r.meta);
       apply(r);
       if (window.matchMedia('(max-width: 760px)').matches && !PROFILE_TABS.includes(HASH) && HASH !== 'chat') setMobileView('list');
       const first = OPEN && r.characters.some((c) => c.id === OPEN) ? OPEN : r.id;
       // В каталоге только показываем состояние; первое сообщение персонаж пишет, когда открыт чат
       if (START_VIEW === 'chat') openChat(first); else select(first);
-    }).catch((e) => setFatal(e.message));
+    }).catch((e) => {
+      if (e.auth) api.authStatus().then(setAuth).catch(() => setAuth({ hasUsers: true }));
+      else setFatal(e.message);
+    });
   }, [apply, openChat, select]);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    boot();
+  }, [boot]);
+
+  // Если привязан Telegram, сообщения могут приходить и оттуда — тихо подтягиваем переписку
+  const tgLinked = Boolean(me?.user?.telegram);
+  useEffect(() => {
+    if (!tgLinked || !activeId || view !== 'chat') return;
+    const t = setInterval(() => {
+      if (document.hidden || pendingRef.current) return;
+      api.state(activeRef.current).then((r) => {
+        if (r.character?.messages.length !== chRef.current?.messages.length) apply(r);
+      }).catch(() => {});
+    }, 6000);
+    return () => clearInterval(t);
+  }, [tgLinked, activeId, view, apply]);
+
+  if (auth) {
+    return <AuthScreen firstRun={!auth.hasUsers} onDone={(r) => { setAuth(null); setMe(r); setFatal(null); boot(); }} />;
+  }
 
   if (!ch || !meta) {
     return (
@@ -164,9 +200,16 @@ export default function App() {
     } catch (e) { toast(e.message, 'error'); }
   };
   const onResetAll = async () => {
-    if (!confirm('Сбросить всё приложение? Ваши персонажи и вся переписка будут удалены. Это нельзя отменить.')) return;
-    try { const r = await api.resetAll(); setCharacters(r.characters); setSettings(false); openChat('vera'); toast('Приложение сброшено'); } catch (e) { toast(e.message, 'error'); }
+    if (!confirm('Удалить всех ваших персонажей и всю переписку этого аккаунта? Вера начнёт с чистого листа. Это нельзя отменить.')) return;
+    try { const r = await api.resetAll(); setCharacters(r.characters); setSettings(false); setAccount(false); openChat('vera'); toast('Данные аккаунта сброшены'); } catch (e) { toast(e.message, 'error'); }
   };
+  const onLogout = async () => {
+    try { await api.logout(); } catch {}
+    setAccount(false); setSettings(false); setMenu(false);
+    setCh(null); setCharacters([]); setMe(null); activeRef.current = null; setActiveId(null);
+    setAuth({ hasUsers: true });
+  };
+  const admin = Boolean(me?.user?.admin);
   const onSaved = (r) => {
     setEditor(null);
     apply(r);
@@ -205,13 +248,14 @@ export default function App() {
       {(fatal || system.simulateFailure || noAI) && (
         <div className={`banner ${fatal || system.simulateFailure ? 'error' : 'warn'}`}>
           {fatal || (system.simulateFailure ? 'Включена имитация сбоя AI — ответы не приходят.' : 'AI не настроен — работают офлайн-шаблоны.')}
-          {!fatal && <button className="link" onClick={() => setSettings(true)}>{system.simulateFailure ? 'Выключить' : 'Добавить API-ключ'}</button>}
+          {!fatal && admin && <button className="link" onClick={() => setSettings(true)}>{system.simulateFailure ? 'Выключить' : 'Добавить API-ключ'}</button>}
+          {!fatal && !admin && noAI && <span>Ключи добавляет администратор.</span>}
         </div>
       )}
       <div className="layout">
         {!narrow && (
-          <NavRail view={view} onView={onView} onCreate={() => setEditor({ mode: 'new' })} onSettings={() => setSettings(true)}
-            theme={theme} onTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} unread={unreadTotal} />
+          <NavRail view={view} onView={onView} onCreate={() => setEditor({ mode: 'new' })} onSettings={admin ? () => setSettings(true) : null}
+            theme={theme} onTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} unread={unreadTotal} user={me?.user} onAccount={() => setAccount(true)} />
         )}
         {view === 'discover' && <Discover characters={characters} onOpen={onOpen} onCreate={() => setEditor({ mode: 'new' })} />}
         {view === 'chat' && (!narrow || mobileView === 'list') && (
@@ -241,7 +285,7 @@ export default function App() {
       </div>
 
       {narrow && (view === 'discover' || mobileView === 'list') && (
-        <NavRail bottom view={view} onView={onView} onCreate={() => setEditor({ mode: 'new' })} onSettings={() => setSettings(true)} unread={unreadTotal} />
+        <NavRail bottom view={view} onView={onView} onCreate={() => setEditor({ mode: 'new' })} unread={unreadTotal} user={me?.user} onAccount={() => setAccount(true)} />
       )}
 
       {menu && (
@@ -253,7 +297,8 @@ export default function App() {
               <span className="small">AI: {system.providers.filter((p) => p.configured).map((p) => p.label).join(' → ') || 'не настроен'}</span>
             </div>
             <button onClick={() => { setMenu(false); setEditor({ mode: 'new' }); }}>👤 Создать персонажа</button>
-            <button onClick={() => { setMenu(false); setSettings(true); }}>🔑 Настройки AI (API-ключи)</button>
+            <button onClick={() => { setMenu(false); setAccount(true); }}>👤 Аккаунт и Telegram</button>
+            {admin && <button onClick={() => { setMenu(false); setSettings(true); }}>🔑 Настройки AI (API-ключи)</button>}
             <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? '☀️ Светлая тема' : '🌙 Тёмная тема'}</button>
             <button onClick={() => { setMenu(false); openProfile(); }}>ℹ️ Профиль: {ch.persona.shortName}</button>
             <div className="drawer-foot small muted">Прототип: персонаж с характером, настроением, памятью, своими историями и реальными новостями города.</div>
@@ -267,7 +312,13 @@ export default function App() {
           onClose={() => setEditor(null)} onSaved={onSaved} toast={toast}
         />
       )}
-      {settings && (
+      {account && me && (
+        <AccountModal
+          me={me} setMe={setMe} onClose={() => setAccount(false)} toast={toast}
+          onLogout={onLogout} onResetAll={onResetAll} onSettings={() => { setAccount(false); setSettings(true); }}
+        />
+      )}
+      {settings && admin && (
         <SettingsModal
           system={system} onClose={() => setSettings(false)} toast={toast}
           onSaved={() => api.state(id).then(apply).catch(() => {})}

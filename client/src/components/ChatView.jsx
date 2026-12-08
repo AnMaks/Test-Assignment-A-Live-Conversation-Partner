@@ -69,6 +69,7 @@ function Message({ m, persona, timeline, onRate, onRetry, busy, isNew, groupEnd 
         {isUser && m.meta?.factsAdded?.length > 0 && <span className="fact-note">🧠 {g(persona, 'Запомнила', 'Запомнил')}: {m.meta.factsAdded.join('; ')}</span>}
         <span className="bubble-meta">
           {m.rating > 0 && <span>👍</span>}{m.rating < 0 && <span>👎</span>}
+          {m.meta?.channel === 'telegram' && <span className="via-tg" title={isUser ? 'Отправлено из Telegram' : 'Ответ ушёл в Telegram'}>✈</span>}
           <span>{fmtTime(m.ts)}</span>
           {isUser && <span className={`ticks ${m.status}`} title={m.status === 'failed' ? 'не доставлено' : m.status === 'pending' ? 'отправляется' : 'прочитано'}>{m.status === 'failed' ? '!' : m.status === 'pending' ? '🕓' : '✓✓'}</span>}
         </span>

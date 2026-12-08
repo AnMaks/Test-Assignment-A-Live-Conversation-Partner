@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { Store, DATA_DIR } from './store/store.js';
+import { DATA_DIR } from './store/store.js';
 import { getCharacter, TEMPERAMENTS, localTime } from './core/persona.js';
 import { moodSummary } from './core/mood.js';
 import { closeness } from './core/closeness.js';
@@ -13,10 +13,11 @@ import { openSession, skipTime, sendMessage, retryMessage, rateMessage, styleFee
 import { createCharacter, updateCharacter, deleteCharacter, generatePersona, characterSummary } from './core/characters.js';
 import { providerStatus, publicSettings, updateSettings, testProvider, listModels, runtime } from './llm/client.js';
 import { getNews, feedsFor } from './news/news.js';
+import * as accounts from './auth/accounts.js';
+import { telegramStatus, startBot, setBotToken } from './telegram/bot.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const app = express();
-const store = new Store();
 const UPLOADS = process.env.UPLOADS_DIR || path.join(DATA_DIR, 'uploads');
 
 app.use(cors());
@@ -24,14 +25,16 @@ app.use(express.json({ limit: '3mb' }));
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 
-function characterList() {
+app.get('/api/health', (req, res) => res.json({ ok: true }));
+
+function characterList(store) {
   const s = store.state;
   return Object.keys(s.characters).map((id) => characterSummary(s, id))
     .sort((a, b) => (b.lastMessage?.ts || b.createdAt || '').localeCompare(a.lastMessage?.ts || a.createdAt || ''));
 }
 
 /** Полное состояние одного персонажа для интерфейса. */
-function characterState(id) {
+function characterState(store, id) {
   const ch = getCharacter(store.state, id);
   if (!ch) return null;
   const { persona: p, rec, arcs } = ch;
@@ -61,53 +64,117 @@ const meta = () => ({
 
 const system = () => ({ providers: providerStatus(), simulateFailure: runtime.simulateFailure });
 
+// ---------- Аккаунты и сессии ----------
+const COOKIE = 'sid';
+const getCookie = (req, name) => (req.headers.cookie || '').split(/;\s*/).map((c) => c.split('=')).find(([k]) => k === name)?.[1] || null;
+function setSession(req, res, token) {
+  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${accounts.SESSION_DAYS * 86400}${secure}`);
+}
+const clearSession = (res) => res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+const me = (u) => ({ user: accounts.publicUser(u), telegram: telegramStatus({ admin: u.admin }) });
+
+app.post('/api/auth/register', (req, res) => {
+  try {
+    const u = accounts.register(req.body || {});
+    setSession(req, res, accounts.createSession(u.id));
+    res.json(me(u));
+  } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+});
+app.post('/api/auth/login', (req, res) => {
+  try {
+    const u = accounts.login(req.body || {});
+    setSession(req, res, accounts.createSession(u.id));
+    res.json(me(u));
+  } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+});
+app.get('/api/auth/status', (req, res) => res.json({ hasUsers: accounts.hasUsers(), telegram: telegramStatus() }));
+app.post('/api/auth/logout', (req, res) => { accounts.destroySession(getCookie(req, COOKIE)); clearSession(res); res.json({ ok: true }); });
+
+// Фото и проверка здоровья доступны без входа; всё остальное — только своему аккаунту
+const PUBLIC = [/^\/api\/health$/, /^\/api\/avatars\//, /^\/api\/uploads\/[^/]+$/];
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' && PUBLIC.some((r) => r.test(req.originalUrl.split('?')[0]))) return next();
+  const u = accounts.userBySession(getCookie(req, COOKIE));
+  if (!u) return res.status(401).json({ error: 'Нужно войти в аккаунт', auth: true });
+  req.user = u;
+  req.store = accounts.storeFor(u.id);
+  next();
+});
+const adminOnly = (req, res, next) => (req.user?.admin ? next() : res.status(403).json({ error: 'Это может менять только администратор (первый зарегистрированный аккаунт)' }));
+
+app.get('/api/auth/me', (req, res) => res.json(me(req.user)));
+app.put('/api/auth/me', (req, res) => {
+  try { res.json(me(accounts.updateProfile(req.user.id, req.body || {}))); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+});
+app.post('/api/auth/password', (req, res) => {
+  try {
+    accounts.changePassword(req.user.id, req.body || {});
+    setSession(req, res, accounts.createSession(req.user.id));
+    res.json({ ok: true });
+  } catch (e) { res.status(e.status === 401 ? 400 : e.status || 400).json({ error: e.status === 401 ? 'Текущий пароль неверный' : e.message }); }
+});
+
+// ---------- Telegram ----------
+app.get('/api/telegram', (req, res) => res.json(me(accounts.getUser(req.user.id))));
+app.post('/api/telegram/link', (req, res) => {
+  const t = telegramStatus();
+  if (!t.running) return res.status(409).json({ error: t.configured ? 'Бот сейчас не работает: ' + (t.error || 'перезапустите сервер') : 'Бот не настроен: администратор должен указать токен бота', telegram: t });
+  const { code, expiresAt } = accounts.createLinkCode(req.user.id);
+  res.json({ code, expiresAt, url: `https://t.me/${t.username}?start=${code}`, username: t.username });
+});
+app.delete('/api/telegram/link', (req, res) => { accounts.unlinkTelegram(req.user.id); res.json(me(accounts.getUser(req.user.id))); });
+app.put('/api/telegram/token', adminOnly, async (req, res) => {
+  try { await setBotToken(req.body?.token); res.json(me(req.user)); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+});
+app.post('/api/telegram/restart', adminOnly, async (req, res) => { await startBot(); res.json(me(req.user)); });
+
 /** Обёртка: ответ всегда содержит актуальное состояние персонажа и список чатов (и при ошибке тоже). */
 const wrap = (fn) => async (req, res) => {
   const id = () => req.params.id || req.body?.characterId;
+  const store = req.store;
   try {
     const out = (await fn(req, res)) || {};
     const cid = out.id || id();
-    res.json({ ...out, character: cid ? characterState(cid) : undefined, characters: characterList(), system: system() });
+    res.json({ ...out, character: cid ? characterState(store, cid) : undefined, characters: characterList(store), system: system() });
   } catch (e) {
     if (e.status !== 404 && e.status !== 400) console.error('[api]', e.message);
     res.status(e.status || 500).json({
       error: e.message, attempts: e.attempts, messageId: e.messageId,
-      character: id() ? characterState(id()) : undefined, characters: characterList(), system: system(),
+      character: id() ? characterState(store, id()) : undefined, characters: characterList(store), system: system(),
     });
   }
 };
 
-app.get('/api/health', (req, res) => res.json({ ok: true }));
-
 // ---------- Персонажи и чат ----------
-app.get('/api/bootstrap', wrap(async () => ({ id: store.state.activeId in store.state.characters ? store.state.activeId : 'vera', meta: meta() })));
-app.get('/api/characters/:id/state', wrap(async (req) => { requireCharacter(store, req.params.id); return {}; }));
+app.get('/api/bootstrap', wrap(async (req) => ({ id: req.store.state.activeId in req.store.state.characters ? req.store.state.activeId : 'vera', meta: meta(), ...me(req.user) })));
+app.get('/api/characters/:id/state', wrap(async (req) => { requireCharacter(req.store, req.params.id); return {}; }));
 
 app.post('/api/characters/:id/open', wrap(async (req) => {
-  requireCharacter(store, req.params.id);
-  store.update((s) => { s.activeId = req.params.id; });
-  return openSession(store, req.params.id);
+  requireCharacter(req.store, req.params.id);
+  req.store.update((s) => { s.activeId = req.params.id; });
+  return openSession(req.store, req.params.id);
 }));
-app.post('/api/characters/:id/time-skip', wrap(async (req) => skipTime(store, req.params.id)));
+app.post('/api/characters/:id/time-skip', wrap(async (req) => skipTime(req.store, req.params.id)));
 
 app.post('/api/characters/:id/chat', wrap(async (req) => {
   const text = String(req.body?.text || '').trim();
   if (!text) throw err(400, 'Пустое сообщение');
   if (text.length > 2000) throw err(400, 'Сообщение слишком длинное (макс. 2000 символов)');
-  return sendMessage(store, req.params.id, { text, newsId: req.body?.newsId || null });
+  return sendMessage(req.store, req.params.id, { text, newsId: req.body?.newsId || null });
 }));
-app.post('/api/characters/:id/chat/retry', wrap(async (req) => retryMessage(store, req.params.id, req.body?.messageId)));
-app.post('/api/characters/:id/feedback', wrap(async (req) => rateMessage(store, req.params.id, { messageId: req.body?.messageId, rating: Math.sign(Number(req.body?.rating) || 0) })));
-app.post('/api/characters/:id/style', wrap(async (req) => styleFeedback(store, req.params.id, req.body?.kind)));
+app.post('/api/characters/:id/chat/retry', wrap(async (req) => retryMessage(req.store, req.params.id, req.body?.messageId)));
+app.post('/api/characters/:id/feedback', wrap(async (req) => rateMessage(req.store, req.params.id, { messageId: req.body?.messageId, rating: Math.sign(Number(req.body?.rating) || 0) })));
+app.post('/api/characters/:id/style', wrap(async (req) => styleFeedback(req.store, req.params.id, req.body?.kind)));
 
 app.post('/api/characters/:id/reset', wrap(async (req) => serialized(async () => {
   const part = req.body?.part || 'all';
-  store.resetCharacter(req.params.id, part);
+  req.store.resetCharacter(req.params.id, part);
   return { reset: part };
 })));
 
 app.get('/api/characters/:id/news', async (req, res) => {
-  const ch = getCharacter(store.state, req.params.id);
+  const ch = getCharacter(req.store.state, req.params.id);
   if (!ch) return res.status(404).json({ error: 'Персонаж не найден' });
   const city = ch.persona.city;
   const n = await getNews({ city, force: req.query.force === '1' });
@@ -115,12 +182,12 @@ app.get('/api/characters/:id/news', async (req, res) => {
 });
 
 // Создание своего персонажа (сюжеты придумывает AI, без него — шаблон)
-app.post('/api/characters', wrap(async (req) => serialized(() => createCharacter(store, req.body || {}))));
-app.put('/api/characters/:id', wrap(async (req) => serialized(() => updateCharacter(store, req.params.id, req.body || {}, { regenerateArcs: Boolean(req.body?.regenerateArcs) }))));
+app.post('/api/characters', wrap(async (req) => serialized(() => createCharacter(req.store, req.body || {}))));
+app.put('/api/characters/:id', wrap(async (req) => serialized(() => updateCharacter(req.store, req.params.id, req.body || {}, { regenerateArcs: Boolean(req.body?.regenerateArcs) }))));
 app.delete('/api/characters/:id', async (req, res) => {
   try {
-    await serialized(async () => deleteCharacter(store, req.params.id));
-    res.json({ deleted: req.params.id, characters: characterList(), id: store.state.activeId });
+    await serialized(async () => deleteCharacter(req.store, req.params.id));
+    res.json({ deleted: req.params.id, characters: characterList(req.store), id: req.store.state.activeId });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 // Черновик персонажа по описанию (нужна настоящая модель)
@@ -150,25 +217,25 @@ app.post('/api/uploads', (req, res) => {
 });
 
 // ---------- Настройки AI (ключи хранятся на сервере, клиенту — только маска) ----------
-app.get('/api/settings', (req, res) => res.json(publicSettings()));
-app.put('/api/settings', (req, res) => {
+app.get('/api/settings', adminOnly, (req, res) => res.json(publicSettings()));
+app.put('/api/settings', adminOnly, (req, res) => {
   try { updateSettings(req.body || {}); res.json(publicSettings()); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
-app.post('/api/settings/test', async (req, res) => {
+app.post('/api/settings/test', adminOnly, async (req, res) => {
   try { res.json({ ok: true, ...(await testProvider(req.body?.provider, req.body?.draft || {})) }); } catch (e) {
     res.status(200).json({ ok: false, error: e.message });
   }
 });
-app.post('/api/settings/models', async (req, res) => {
+app.post('/api/settings/models', adminOnly, async (req, res) => {
   try { res.json({ ok: true, models: await listModels(req.body?.provider, req.body?.draft || {}) }); } catch (e) {
     res.status(200).json({ ok: false, error: e.message });
   }
 });
 
 // Диагностика: имитация сбоя AI-сервиса, чтобы проверить сохранность переписки и UI ошибок
-app.post('/api/debug/simulate-failure', (req, res) => { runtime.simulateFailure = Boolean(req.body?.on); res.json({ system: system() }); });
+app.post('/api/debug/simulate-failure', adminOnly, (req, res) => { runtime.simulateFailure = Boolean(req.body?.on); res.json({ system: system() }); });
 // Полный сброс приложения: свои персонажи удаляются, Вера — с чистого листа
-app.post('/api/reset-all', async (req, res) => { await serialized(async () => store.resetAll()); res.json({ id: 'vera', characters: characterList() }); });
+app.post('/api/reset-all', async (req, res) => { await serialized(async () => req.store.resetAll()); res.json({ id: 'vera', characters: characterList(req.store) }); });
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Нет такого метода API' }));
 
@@ -185,5 +252,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`Сервер «Живого собеседника»: http://localhost:${PORT}`);
     console.log('Провайдеры LLM:', providerStatus().map((p) => `${p.id}${p.configured ? '' : ' (нет ключа)'}`).join(' → '));
     getNews().then((n) => console.log(`Новости: ${n.items.length} шт.${n.offline ? ' (офлайн-примеры)' : ''}`));
+    startBot().then((t) => console.log(t.running ? `Telegram-бот: @${t.username}` : t.configured ? `Telegram-бот не запущен: ${t.error}` : 'Telegram-бот: токен не задан'));
   });
 }

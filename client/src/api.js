@@ -12,13 +12,26 @@ async function request(path, { method = 'GET', body } = {}) {
     throw Object.assign(new Error('Сервер недоступен. Проверьте, что запущен npm run dev.'), { network: true });
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || `Ошибка ${res.status}`), data);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Ошибка ${res.status}`), data, { status: res.status, auth: res.status === 401 });
   return data;
 }
 
 const c = (id) => '/characters/' + encodeURIComponent(id);
 
 export const api = {
+  register: (data) => request('/auth/register', { method: 'POST', body: data }),
+  login: (data) => request('/auth/login', { method: 'POST', body: data }),
+  logout: () => request('/auth/logout', { method: 'POST' }),
+  me: () => request('/auth/me'),
+  authStatus: () => request('/auth/status'),
+  updateMe: (data) => request('/auth/me', { method: 'PUT', body: data }),
+  changePassword: (oldPassword, newPassword) => request('/auth/password', { method: 'POST', body: { oldPassword, newPassword } }),
+  telegram: () => request('/telegram'),
+  telegramLink: () => request('/telegram/link', { method: 'POST' }),
+  telegramUnlink: () => request('/telegram/link', { method: 'DELETE' }),
+  telegramToken: (token) => request('/telegram/token', { method: 'PUT', body: { token } }),
+  telegramRestart: () => request('/telegram/restart', { method: 'POST' }),
+
   bootstrap: () => request('/bootstrap'),
   state: (id) => request(c(id) + '/state'),
   open: (id) => request(c(id) + '/open', { method: 'POST' }),

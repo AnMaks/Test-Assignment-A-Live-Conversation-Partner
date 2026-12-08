@@ -502,3 +502,46 @@ h4 { margin: 18px 0 8px; font-size: 14px; color: var(--accent); font-weight: 600
   .card-foot { flex-direction: column; gap: 2px; }
     .vibe-opts button { padding: 6px 11px 6px 8px; font-size: 13.5px; }
 }
+
+/* =====================================================================
+   Аккаунты и Telegram
+   ===================================================================== */
+.auth { height: 100%; display: grid; grid-template-columns: 1.1fr 1fr; background: var(--page); overflow-y: auto; }
+.auth-promo { background: var(--grad); color: #fff; padding: 48px clamp(24px, 6vw, 80px); display: flex; flex-direction: column; justify-content: center; gap: 14px; position: relative; overflow: hidden; }
+.auth-promo::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 80% 15%, rgba(255, 255, 255, 0.25), transparent 45%); pointer-events: none; }
+.auth-promo h1 { margin: 0; font-size: clamp(28px, 3.4vw, 44px); }
+.auth-promo p { margin: 0; font-size: 17px; line-height: 1.5; max-width: 520px; opacity: 0.95; }
+.auth-promo ul { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 10px; font-size: 15.5px; }
+.auth-promo li { background: rgba(255, 255, 255, 0.16); backdrop-filter: blur(6px); padding: 10px 14px; border-radius: 14px; max-width: 460px; }
+.rail-logo.big { width: 64px; height: 64px; font-size: 22px; border-radius: 20px; background: rgba(255, 255, 255, 0.22); box-shadow: none; }
+.auth-card { align-self: center; justify-self: center; width: min(400px, calc(100% - 32px)); background: var(--bg); border-radius: 20px; padding: 22px; display: grid; gap: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.12); margin: 24px 0; }
+.auth-card .btn.grad { padding: 11px; font-size: 15.5px; }
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--bg-2); border-radius: 12px; padding: 4px; }
+.auth-tabs button { padding: 8px; border-radius: 9px; font-weight: 600; color: var(--muted); }
+.auth-tabs button.on { background: var(--bg); color: var(--text); box-shadow: var(--shadow); }
+.auth-card .field input { padding: 10px 12px; }
+
+.rail-account { margin-top: 6px; }
+.rail-tg { position: absolute; top: 4px; right: 12px; width: 16px; height: 16px; border-radius: 50%; background: #29a9eb; color: #fff; font-size: 9px; display: grid; place-items: center; }
+.bottom-nav .rail-tg { right: calc(50% - 20px); }
+.via-tg { color: #29a9eb; font-size: 11px; }
+.msg-row.out .via-tg { color: var(--out-meta); }
+
+.modal.account { width: min(620px, 100%); }
+.account-hero { display: flex; align-items: center; gap: 14px; }
+.account-hero b { font-size: 18px; }
+.tg-box { border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 10px; background: linear-gradient(135deg, color-mix(in srgb, #29a9eb 10%, transparent), transparent 70%); }
+.tg-head { display: flex; align-items: center; gap: 12px; }
+.tg-logo { width: 40px; height: 40px; border-radius: 50%; background: #29a9eb; color: #fff; display: grid; place-items: center; font-size: 19px; flex-shrink: 0; }
+.tg-box .btn { justify-self: start; }
+.tg-link { display: grid; gap: 8px; }
+.tg-link ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.tg-admin summary { cursor: pointer; color: var(--accent); font-weight: 500; }
+.tg-admin p { margin: 6px 0; }
+.tg-admin input, .account form input { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); min-width: 0; }
+
+@media (max-width: 760px) {
+  .auth { grid-template-columns: 1fr; }
+  .auth-promo { padding: 28px 20px; }
+  .auth-promo ul { display: none; }
+}

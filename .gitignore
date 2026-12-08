@@ -9,3 +9,6 @@ server/data/state.*.bak
 server/data/settings.json
 server/data/settings.json.tmp
 server/data/uploads/
+server/data/accounts.json
+server/data/accounts.json.tmp
+server/data/users/

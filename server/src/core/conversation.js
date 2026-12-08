@@ -159,10 +159,10 @@ export function skipTime(store, id) {
 }
 
 /** Сообщение пользователя. Сохраняется ДО обращения к LLM — при сбое переписка не теряется. */
-export function sendMessage(store, id, { text, newsId = null }) {
+export function sendMessage(store, id, { text, newsId = null, channel = 'web' }) {
   return serialized(async () => {
     requireCharacter(store, id);
-    const userMsg = { id: uid('u'), role: 'user', text: text.trim(), ts: new Date().toISOString(), status: 'pending', meta: { newsId } };
+    const userMsg = { id: uid('u'), role: 'user', text: text.trim(), ts: new Date().toISOString(), status: 'pending', meta: { newsId, channel: channel === 'telegram' ? 'telegram' : 'web' } };
     updateRec(store, id, (s) => { s.messages.push(userMsg); });
     return respond(store, id, userMsg.id);
   });
@@ -276,6 +276,7 @@ async function respond(store, id, userMsgId, { retry = false } = {}) {
         tellEventId: tellEvent?.id || null,
         initiative: Boolean(tellEvent),
         newsRefs,
+        channel: userMsg.meta?.channel || 'web',
         topic,
         analysisSource: analysis.source,
         emotionGuess: analysis.userEmotionGuess,
