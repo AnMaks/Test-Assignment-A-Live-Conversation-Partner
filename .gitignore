@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+server/data/state.json
+server/data/state.json.tmp
+server/data/state.*.bak
+*.log
+.DS_Store
