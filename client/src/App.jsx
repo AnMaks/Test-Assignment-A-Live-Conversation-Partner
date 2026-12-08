@@ -53,7 +53,7 @@ export default function App() {
   const [settings, setSettings] = useState(HASH === 'settings');
   const [menu, setMenu] = useState(false);
   const [me, setMe] = useState(null); // { user, telegram }
-  const [auth, setAuth] = useState(null); // нужен вход: { hasUsers }
+  const [auth, setAuth] = useState(null); // открыто окно входа: { hasUsers, mode, reason }
   const [account, setAccount] = useState(HASH === 'account');
   const [view, setView] = useState(START_VIEW); // 'discover' — каталог, 'chat' — переписка
   const [newsDraft, setNewsDraft] = useState(null);
@@ -70,6 +70,18 @@ export default function App() {
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('theme', theme); }, [theme]);
   useEffect(() => { if (ch) document.title = `${ch.persona.name} · Живой собеседник`; }, [ch?.persona.name]);
+
+  /** Окно входа/регистрации поверх приложения (гость может закрыть его и продолжить). */
+  const openAuth = useCallback((mode = 'register', reason = null) => {
+    setAuth({ hasUsers: true, mode, reason });
+    api.authStatus().then((st) => setAuth((a) => (a ? { ...a, hasUsers: st.hasUsers } : a))).catch(() => {});
+  }, []);
+  const onAuthDone = (r) => {
+    setAuth(null); setMe(r); setFatal(null);
+    if (r.movedChats) toast(`Переписка сохранена в аккаунте (чатов: ${r.movedChats})`);
+    else toast(`Добро пожаловать, ${r.user.name}!`);
+    boot();
+  };
 
   const toast = useCallback((text, kind = 'info') => {
     const id = Math.random().toString(36).slice(2);
@@ -95,14 +107,14 @@ export default function App() {
       onOk?.(r);
       return r;
     } catch (e) {
-      if (e.auth) { setAuth({ hasUsers: true }); return; }
+      if (e.auth) { openAuth('register', e.message); return; }
       apply(e);
       if (e.network) setFatal(e.message);
       else toast(e.message, 'error');
     } finally {
       if (kind) setPending((p) => (p?.id === id ? null : p));
     }
-  }, [apply, toast]);
+  }, [apply, toast, openAuth]);
 
   const select = useCallback(async (id) => {
     activeRef.current = id;
@@ -131,8 +143,7 @@ export default function App() {
       // В каталоге только показываем состояние; первое сообщение персонаж пишет, когда открыт чат
       if (START_VIEW === 'chat') openChat(first); else select(first);
     }).catch((e) => {
-      if (e.auth) api.authStatus().then(setAuth).catch(() => setAuth({ hasUsers: true }));
-      else setFatal(e.message);
+      setFatal(e.message);
     });
   }, [apply, openChat, select]);
 
@@ -155,11 +166,10 @@ export default function App() {
     return () => clearInterval(t);
   }, [tgLinked, activeId, view, apply]);
 
-  if (auth) {
-    return <AuthScreen firstRun={!auth.hasUsers} onDone={(r) => { setAuth(null); setMe(r); setFatal(null); boot(); }} />;
-  }
+
 
   if (!ch || !meta) {
+    if (auth) return <AuthScreen firstRun={!auth.hasUsers} mode={auth.mode} reason={auth.reason} onDone={onAuthDone} onClose={() => setAuth(null)} />;
     return (
       <div className="splash">
         {fatal ? <div className="error-box">{fatal}<br /><button className="btn" onClick={() => location.reload()}>Обновить</button></div> : <div className="typing big"><span /><span /><span /></div>}
@@ -207,9 +217,12 @@ export default function App() {
     try { await api.logout(); } catch {}
     setAccount(false); setSettings(false); setMenu(false);
     setCh(null); setCharacters([]); setMe(null); activeRef.current = null; setActiveId(null);
-    setAuth({ hasUsers: true });
+    toast('Вы вышли. Теперь вы гость: переписка не сохраняется.');
+    boot();
   };
   const admin = Boolean(me?.user?.admin);
+  const guest = me && !me.user;
+  const onAccount = () => (guest ? openAuth('register') : setAccount(true));
   const onSaved = (r) => {
     setEditor(null);
     apply(r);
@@ -245,6 +258,13 @@ export default function App() {
 
   return (
     <div className={`app ${narrow ? 'narrow' : ''} ${wide ? 'wide' : ''} view-${mobileView} screen-${view}`}>
+      {guest && !fatal && (
+        <div className="banner guest">
+          <span>👋 Вы в гостевом режиме: можно общаться, но <b>переписка не сохранится</b>{narrow ? '' : ' после закрытия браузера'}.</span>
+          <button className="banner-btn" onClick={() => openAuth('register')}>Сохранить — создать аккаунт</button>
+          <button className="link" onClick={() => openAuth('login')}>Войти</button>
+        </div>
+      )}
       {(fatal || system.simulateFailure || noAI) && (
         <div className={`banner ${fatal || system.simulateFailure ? 'error' : 'warn'}`}>
           {fatal || (system.simulateFailure ? 'Включена имитация сбоя AI — ответы не приходят.' : 'AI не настроен — работают офлайн-шаблоны.')}
@@ -255,7 +275,7 @@ export default function App() {
       <div className="layout">
         {!narrow && (
           <NavRail view={view} onView={onView} onCreate={() => setEditor({ mode: 'new' })} onSettings={admin ? () => setSettings(true) : null}
-            theme={theme} onTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} unread={unreadTotal} user={me?.user} onAccount={() => setAccount(true)} />
+            theme={theme} onTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} unread={unreadTotal} user={me?.user} onAccount={onAccount} />
         )}
         {view === 'discover' && <Discover characters={characters} onOpen={onOpen} onCreate={() => setEditor({ mode: 'new' })} />}
         {view === 'chat' && (!narrow || mobileView === 'list') && (
@@ -285,7 +305,7 @@ export default function App() {
       </div>
 
       {narrow && (view === 'discover' || mobileView === 'list') && (
-        <NavRail bottom view={view} onView={onView} onCreate={() => setEditor({ mode: 'new' })} unread={unreadTotal} user={me?.user} onAccount={() => setAccount(true)} />
+        <NavRail bottom view={view} onView={onView} onCreate={() => setEditor({ mode: 'new' })} unread={unreadTotal} user={me?.user} onAccount={onAccount} />
       )}
 
       {menu && (
@@ -297,7 +317,7 @@ export default function App() {
               <span className="small">AI: {system.providers.filter((p) => p.configured).map((p) => p.label).join(' → ') || 'не настроен'}</span>
             </div>
             <button onClick={() => { setMenu(false); setEditor({ mode: 'new' }); }}>👤 Создать персонажа</button>
-            <button onClick={() => { setMenu(false); setAccount(true); }}>👤 Аккаунт и Telegram</button>
+            <button onClick={() => { setMenu(false); onAccount(); }}>{guest ? '🔐 Войти или создать аккаунт' : '👤 Аккаунт и Telegram'}</button>
             {admin && <button onClick={() => { setMenu(false); setSettings(true); }}>🔑 Настройки AI (API-ключи)</button>}
             <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? '☀️ Светлая тема' : '🌙 Тёмная тема'}</button>
             <button onClick={() => { setMenu(false); openProfile(); }}>ℹ️ Профиль: {ch.persona.shortName}</button>
@@ -312,7 +332,8 @@ export default function App() {
           onClose={() => setEditor(null)} onSaved={onSaved} toast={toast}
         />
       )}
-      {account && me && (
+      {auth && <AuthScreen overlay firstRun={!auth.hasUsers} mode={auth.mode} reason={auth.reason} onDone={onAuthDone} onClose={() => setAuth(null)} />}
+      {account && me?.user && (
         <AccountModal
           me={me} setMe={setMe} onClose={() => setAccount(false)} toast={toast}
           onLogout={onLogout} onResetAll={onResetAll} onSettings={() => { setAccount(false); setSettings(true); }}

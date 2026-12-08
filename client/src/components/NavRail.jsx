@@ -27,6 +27,12 @@ export default function NavRail({ view, onView, onCreate, onSettings, theme, onT
       {!bottom && <span className="grow" />}
       {onSettings && item('settings', 'AI-ключи', I.settings, onSettings, false)}
       {!bottom && item('theme', theme === 'dark' ? 'Светлая' : 'Тёмная', theme === 'dark' ? I.sun : I.moon, onTheme, false)}
+      {!user && onAccount && (
+        <button className="rail-item rail-login" onClick={onAccount} title="Войти или создать аккаунт, чтобы переписка сохранялась" aria-label="Войти">
+          <Icon d={<><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4" /><path d="M10 17l5-5-5-5M15 12H3" /></>} />
+          <span className="rail-label">Войти</span>
+        </button>
+      )}
       {user && (
         <button className="rail-item rail-account" onClick={onAccount} title={`Аккаунт: ${user.name}`} aria-label="Аккаунт">
           <Avatar name={user.name} size={bottom ? 24 : 32} />

@@ -22,18 +22,26 @@ const { app } = await import('../src/index.js');
 let server, base;
 before(async () => { server = app.listen(0); await new Promise((r) => server.once('listening', r)); base = `http://localhost:${server.address().port}/api`; });
 after(() => server.close());
-// Простая «банка» cookie: текущая сессия, от имени которой идут запросы
-let cookie = '';
+// Простая «банка» cookie (сессия sid и гостевой gid), от имени которой идут запросы
+let jarMap = new Map();
+const cookieHeader = () => [...jarMap].map(([k, v]) => `${k}=${v}`).join('; ');
 const call = async (method, p, body, { jar = true } = {}) => {
-  const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', ...(jar && cookie ? { Cookie: cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  const set = r.headers.get('set-cookie');
-  if (jar && set) cookie = set.split(';')[0];
+  const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', ...(jar && jarMap.size ? { Cookie: cookieHeader() } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  if (jar) for (const c of r.headers.getSetCookie()) {
+    const [k, v] = c.split(';')[0].split('=');
+    if (/Max-Age=0/.test(c)) jarMap.delete(k); else jarMap.set(k, v);
+  }
   return { status: r.status, ...(await r.json()) };
 };
+const saveJar = () => new Map(jarMap);
 const post = (p, b) => call('POST', p, b || {});
 
-test('аккаунты: без входа нельзя, первый аккаунт — администратор, пароль проверяется', async () => {
-  assert.equal((await call('GET', '/bootstrap')).status, 401);
+test('аккаунты: без входа — гость, первый аккаунт — администратор, пароль проверяется', async () => {
+  const guest = await call('GET', '/bootstrap');
+  assert.equal(guest.status, 200, 'главный экран доступен без аккаунта');
+  assert.equal(guest.user, null);
+  assert.ok(jarMap.has('gid'), 'гостю выдаётся сессионная cookie');
+  assert.equal((await call('GET', '/auth/me')).status, 401);
   assert.equal((await call('GET', '/health')).status, 200);
   assert.equal((await post('/auth/register', { login: 'ab', password: '123456' })).status, 400, 'слишком короткий логин');
   const reg = await post('/auth/register', { login: 'Andrey', password: 'secret1', name: 'Андрей' });
@@ -41,6 +49,7 @@ test('аккаунты: без входа нельзя, первый аккау�
   assert.equal(reg.user.login, 'andrey');
   assert.equal(reg.user.admin, true);
   assert.ok(!JSON.stringify(reg).includes('secret1'));
+  assert.ok(!jarMap.has('gid'), 'после регистрации гостевая cookie удаляется');
   const stored = fs.readFileSync(process.env.ACCOUNTS_FILE, 'utf8');
   assert.ok(!stored.includes('secret1'), 'пароль хранится только хэшем');
   assert.equal((await post('/auth/register', { login: 'andrey', password: 'другой1' })).status, 409);
@@ -141,7 +150,8 @@ test('загрузка фото: только картинки до 2 МБ', asy
 });
 
 test('у каждого аккаунта свои персонажи и переписка; AI-ключи меняет только администратор', async () => {
-  const admin = cookie;
+  const admin = saveJar();
+  jarMap = new Map();
   const reg = await post('/auth/register', { login: 'olga', password: 'secret2' });
   assert.equal(reg.user.admin, false);
   const boot = await call('GET', '/bootstrap');
@@ -152,7 +162,35 @@ test('у каждого аккаунта свои персонажи и пере
   assert.equal((await post('/debug/simulate-failure', { on: true })).status, 403);
   assert.equal((await post('/telegram/link')).status, 409, 'без токена бота привязка недоступна');
   await post('/auth/logout');
-  assert.equal((await call('GET', '/bootstrap')).status, 401, 'после выхода сессия недействительна');
-  cookie = admin;
+  const after = await call('GET', '/bootstrap');
+  assert.equal(after.user, null, 'после выхода — снова гость');
+  assert.ok(!after.characters.some((c) => c.id !== 'vera'));
+  jarMap = admin;
   assert.ok((await call('GET', '/characters/vera/state')).character.messages.length > 0);
+});
+
+test('гость: переписка работает, но не пишется на диск; при регистрации переезжает в аккаунт', async () => {
+  const admin = saveJar();
+  jarMap = new Map();
+  const usersBefore = fs.readdirSync(process.env.USERS_DIR).length;
+  const open = await post('/characters/vera/open');
+  assert.ok(open.opener?.text, 'гостю Вера тоже пишет первой');
+  const r = await post('/characters/vera/chat', { text: 'Меня зовут Гость, у меня кот Барсик' });
+  assert.equal(r.status, 200);
+  assert.ok(r.character.memory.user.some((f) => f.text === 'Зовут Гость'));
+  assert.equal(fs.readdirSync(process.env.USERS_DIR).length, usersBefore, 'гость ничего не сохраняет на диск');
+  assert.equal((await post('/uploads', { dataUrl: 'data:image/png;base64,AAAA' })).status, 401, 'загрузка фото — только с аккаунтом');
+  assert.equal((await post('/telegram/link')).status, 401, 'Telegram — только с аккаунтом');
+
+  const other = new Map(); // другой гость не видит чужую переписку
+  const mine = jarMap; jarMap = other;
+  assert.equal((await call('GET', '/characters/vera/state')).character.messages.length, 0);
+  jarMap = mine;
+
+  const reg = await post('/auth/register', { login: 'guest.convert', password: 'secret3' });
+  assert.equal(reg.movedChats, 1);
+  const vera = await call('GET', '/characters/vera/state');
+  assert.ok(vera.character.memory.user.some((f) => f.text === 'Зовут Гость'), 'переписка гостя сохранилась в аккаунте');
+  assert.ok(fs.existsSync(path.join(process.env.USERS_DIR, reg.user.id, 'state.json')));
+  jarMap = admin;
 });

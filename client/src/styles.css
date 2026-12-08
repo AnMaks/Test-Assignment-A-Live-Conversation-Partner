@@ -545,3 +545,15 @@ h4 { margin: 18px 0 8px; font-size: 14px; color: var(--accent); font-weight: 600
   .auth-promo { padding: 28px 20px; }
   .auth-promo ul { display: none; }
 }
+
+/* гостевой режим */
+.banner.guest { background: var(--grad); flex-wrap: wrap; row-gap: 4px; }
+.banner-btn { background: #fff; color: #5b3fd6; font-weight: 600; padding: 4px 12px; border-radius: 14px; font-size: 13px; }
+.banner-btn:hover { filter: brightness(0.96); }
+.auth.overlay { position: fixed; inset: 0; z-index: 40; background: rgba(10, 8, 30, 0.55); backdrop-filter: blur(4px); grid-template-columns: 1fr; place-items: center; animation: fade 0.15s; }
+.auth.overlay .auth-promo { display: none; }
+.auth-card { position: relative; }
+.auth-close { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; font-size: 14px; }
+.auth-card .auth-tabs { margin-right: 34px; }
+.muted-link { color: var(--muted); font-weight: 400; }
+.rail-login { color: var(--accent); }

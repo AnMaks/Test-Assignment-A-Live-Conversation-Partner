@@ -140,6 +140,27 @@ export function storeFor(uid) {
   return stores.get(uid);
 }
 
+/**
+ * Перенести переписку гостя в аккаунт. Чат гостя берётся, если в аккаунте у этого персонажа
+ * ещё нет своей переписки (например, у первого аккаунта уже есть перенесённая старая история).
+ * @returns {number} сколько чатов перенесено
+ */
+export function adoptGuestState(uid, guest) {
+  const store = storeFor(uid);
+  let moved = 0;
+  store.update((s) => {
+    for (const [id, rec] of Object.entries(guest.characters)) {
+      const mine = s.characters[id];
+      const guestTalked = rec.messages.some((m) => m.role === 'user') || !rec.builtin;
+      if (!guestTalked || (mine && mine.messages.some((m) => m.role === 'user'))) continue;
+      s.characters[id] = rec;
+      moved++;
+    }
+    if (guest.activeId in s.characters) s.activeId = guest.activeId;
+  });
+  return moved;
+}
+
 // ---------- Telegram ----------
 /** Одноразовый код для привязки: пользователь отправляет боту /start <код>. */
 export function createLinkCode(uid) {

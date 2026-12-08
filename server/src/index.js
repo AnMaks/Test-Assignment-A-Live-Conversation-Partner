@@ -14,6 +14,7 @@ import { createCharacter, updateCharacter, deleteCharacter, generatePersona, cha
 import { providerStatus, publicSettings, updateSettings, testProvider, listModels, runtime } from './llm/client.js';
 import { getNews, feedsFor } from './news/news.js';
 import * as accounts from './auth/accounts.js';
+import { guestStore, takeGuest, guestHasMessages } from './auth/guests.js';
 import { telegramStatus, startBot, setBotToken } from './telegram/bot.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -66,24 +67,31 @@ const system = () => ({ providers: providerStatus(), simulateFailure: runtime.si
 
 // ---------- Аккаунты и сессии ----------
 const COOKIE = 'sid';
+const GUEST = 'gid';
 const getCookie = (req, name) => (req.headers.cookie || '').split(/;\s*/).map((c) => c.split('=')).find(([k]) => k === name)?.[1] || null;
+const addCookie = (res, c) => res.setHeader('Set-Cookie', [...[].concat(res.getHeader('Set-Cookie') || []), c]);
+const secureFlag = (req) => (req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '');
 function setSession(req, res, token) {
-  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${accounts.SESSION_DAYS * 86400}${secure}`);
+  addCookie(res, `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${accounts.SESSION_DAYS * 86400}${secureFlag(req)}`);
+  addCookie(res, `${GUEST}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`); // гость больше не нужен
 }
-const clearSession = (res) => res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
-const me = (u) => ({ user: accounts.publicUser(u), telegram: telegramStatus({ admin: u.admin }) });
+const clearSession = (res) => addCookie(res, `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+const me = (u) => ({ user: accounts.publicUser(u), telegram: telegramStatus({ admin: Boolean(u?.admin) }) });
 
 app.post('/api/auth/register', (req, res) => {
   try {
     const u = accounts.register(req.body || {});
+    // Переписка, начатая гостем, переезжает в новый аккаунт
+    const guest = takeGuest(getCookie(req, GUEST));
+    const moved = guestHasMessages(guest) ? accounts.adoptGuestState(u.id, guest) : 0;
     setSession(req, res, accounts.createSession(u.id));
-    res.json(me(u));
+    res.json({ ...me(u), movedChats: moved });
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
 app.post('/api/auth/login', (req, res) => {
   try {
     const u = accounts.login(req.body || {});
+    takeGuest(getCookie(req, GUEST)); // в существующий аккаунт гостевой черновик не вливаем
     setSession(req, res, accounts.createSession(u.id));
     res.json(me(u));
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
@@ -91,17 +99,27 @@ app.post('/api/auth/login', (req, res) => {
 app.get('/api/auth/status', (req, res) => res.json({ hasUsers: accounts.hasUsers(), telegram: telegramStatus() }));
 app.post('/api/auth/logout', (req, res) => { accounts.destroySession(getCookie(req, COOKIE)); clearSession(res); res.json({ ok: true }); });
 
-// Фото и проверка здоровья доступны без входа; всё остальное — только своему аккаунту
+// Фото и проверка здоровья доступны всем. Остальное — своему аккаунту, а без аккаунта —
+// гостю: у него та же функциональность, но состояние только в памяти и не сохраняется.
 const PUBLIC = [/^\/api\/health$/, /^\/api\/avatars\//, /^\/api\/uploads\/[^/]+$/];
 app.use('/api', (req, res, next) => {
   if (req.method === 'GET' && PUBLIC.some((r) => r.test(req.originalUrl.split('?')[0]))) return next();
   const u = accounts.userBySession(getCookie(req, COOKIE));
-  if (!u) return res.status(401).json({ error: 'Нужно войти в аккаунт', auth: true });
-  req.user = u;
-  req.store = accounts.storeFor(u.id);
+  if (u) {
+    req.user = u;
+    req.store = accounts.storeFor(u.id);
+    return next();
+  }
+  const g = guestStore(getCookie(req, GUEST));
+  if (g.id !== getCookie(req, GUEST)) addCookie(res, `${GUEST}=${g.id}; HttpOnly; SameSite=Lax; Path=/${secureFlag(req)}`); // без Max-Age: до закрытия браузера
+  req.guest = true;
+  req.store = g.store;
   next();
 });
-const adminOnly = (req, res, next) => (req.user?.admin ? next() : res.status(403).json({ error: 'Это может менять только администратор (первый зарегистрированный аккаунт)' }));
+const adminOnly = (req, res, next) => (req.user?.admin ? next() : res.status(req.user ? 403 : 401).json({ error: req.user ? 'Это может менять только администратор (первый зарегистрированный аккаунт)' : 'Нужно войти в аккаунт', auth: !req.user }));
+const accountOnly = (req, res, next) => (req.user ? next() : res.status(401).json({ error: 'Это доступно только с аккаунтом: войдите или зарегистрируйтесь', auth: true }));
+app.use(['/api/auth/me', '/api/auth/password', '/api/telegram'], accountOnly);
+app.post('/api/uploads', accountOnly);
 
 app.get('/api/auth/me', (req, res) => res.json(me(req.user)));
 app.put('/api/auth/me', (req, res) => {
