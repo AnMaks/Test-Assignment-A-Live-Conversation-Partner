@@ -183,3 +183,20 @@ test('офлайн-модель говорит от лица любого пер
   assert.match(r, /Понял/);
   assert.throws(() => mockReply({ kind: 'none' }));
 });
+
+import { closeness } from '../src/core/closeness.js';
+
+test('closeness: растёт от сообщений, фактов и лайков, уровни по порядку', () => {
+  const rec = _ci().characters.vera;
+  assert.equal(closeness(rec).label, 'Знакомство');
+  assert.equal(closeness(rec).next.need, 8);
+  for (let i = 0; i < 5; i++) rec.messages.push({ role: 'user', text: 'привет' }, { role: 'assistant', text: 'ок', rating: i < 2 ? 'up' : null });
+  rec.memory.user.push({ text: 'у меня собака Рекс' });
+  const c = closeness(rec); // 5 сообщений + 3 за факт + 4 за лайки = 12
+  assert.equal(c.points, 12);
+  assert.equal(c.label, 'Приятели');
+  assert.ok(c.progress > 0 && c.progress < 1);
+  for (let i = 0; i < 60; i++) rec.messages.push({ role: 'user', text: 'x' });
+  assert.equal(closeness(rec).label, 'Близкие друзья');
+  assert.equal(closeness(rec).next, null);
+});

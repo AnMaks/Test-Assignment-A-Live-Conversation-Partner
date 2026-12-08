@@ -6,6 +6,7 @@ import { normalizePersona, getCharacter, BUILTIN, g } from './persona.js';
 import { createCustomRecord } from './initialState.js';
 import { TOPICS } from './adaptation.js';
 import { moodLabel } from './mood.js';
+import { closeness } from './closeness.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -197,5 +198,23 @@ export function characterSummary(state, id) {
     lastMessage: last ? { role: last.role, text: last.text.replace(/\s*\[news:[a-f0-9]+\]/g, '').slice(0, 120), ts: last.ts, status: last.status } : null,
     untold: ch.rec.memory.timeline.filter((e) => !e.told).length,
     createdAt: ch.rec.createdAt,
+    // Для каталога: карточка, «сериалы» из жизни и близость
+    age: p.age,
+    temperament: p.temperament,
+    interests: (p.interests || []).slice(0, 4),
+    traits: (p.traits || []).slice(0, 3),
+    msgCount: ch.rec.messages.filter((m) => m.role === 'user' || m.role === 'assistant').length,
+    closeness: closeness(ch.rec),
+    series: (ch.arcs || []).map((a) => {
+      const events = ch.rec.memory.timeline.filter((e) => e.arcId === a.id);
+      return {
+        id: a.id,
+        title: a.title,
+        total: a.steps.length,
+        done: ch.rec.stories.progress[a.id] ?? 0,
+        fresh: events.some((e) => !e.told),
+        last: events.at(-1)?.text?.slice(0, 140) || null,
+      };
+    }),
   };
 }

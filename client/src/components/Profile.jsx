@@ -59,11 +59,29 @@ function MoodTab({ ch }) {
   );
 }
 
+/** Карта памяти (идея Replika): факты о вас расходятся вокруг «Вы». */
+function MemoryMap({ facts }) {
+  const shown = facts.slice(-8);
+  const pos = shown.map((_, i) => {
+    const a = (i / shown.length) * Math.PI * 2 - Math.PI / 2;
+    return { x: 50 + Math.cos(a) * 31, y: 50 + Math.sin(a) * 37 };
+  });
+  return (
+    <div className="mem-map" aria-label="Карта памяти">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none">{pos.map((q, i) => <line key={i} x1="50" y1="50" x2={q.x} y2={q.y} />)}</svg>
+      <span className="mem-center">Вы</span>
+      {shown.map((f, i) => <span key={f.id} className="mem-node" style={{ left: `${pos[i].x}%`, top: `${pos[i].y}%` }} title={f.text}>{f.text}</span>)}
+      {shown.length === 0 && <span className="mem-empty small muted">Здесь появятся факты о вас</span>}
+    </div>
+  );
+}
+
 function MemoryTab({ ch, onReset }) {
   const mem = ch.memory;
   const p = ch.persona;
   return (
     <div>
+      <MemoryMap facts={mem.user} />
       <h4>О тебе</h4>
       {mem.user.length === 0 ? <p className="small muted">{p.shortName} пока ничего о тебе не знает. Расскажи о себе: «Меня зовут…», «У меня есть…», «Я работаю…»</p> : (
         <ul className="facts">{mem.user.map((f) => <li key={f.id}>🧠 {f.text} <span className="small muted">· {fmt(f.ts)}</span></li>)}</ul>
@@ -207,6 +225,20 @@ function AdaptationTab({ ch, meta, onReset }) {
   );
 }
 
+/** Уровень близости: растёт от общения, но не меняет характер. */
+function Closeness({ c }) {
+  return (
+    <div className="closeness">
+      <div className="row-between">
+        <span>{c.emoji} <b>{c.label}</b></span>
+        <span className="small muted">{c.next ? `до «${c.next.label}»: ${c.next.need}` : 'максимальный уровень'}</span>
+      </div>
+      <div className="progress grad-bar"><div style={{ width: `${c.progress * 100}%` }} /></div>
+      <div className="small muted">Близость: сообщения ({c.parts.userMsgs}) + факты о вас ({c.parts.facts} × 3) + 👍 ({c.parts.likes} × 2). Стиль и характер от неё не меняются.</div>
+    </div>
+  );
+}
+
 export const TABS = [
   { id: 'mood', label: 'Настроение' },
   { id: 'memory', label: 'Память' },
@@ -236,12 +268,25 @@ export default function Profile({ ch, meta, tab, setTab, onClose, onReset, onSki
         {!ch.builtin && <button className="link" onClick={onEdit}>Изменить</button>}
       </header>
       <div className="profile-body">
-        <div className="profile-hero">
-          <Avatar name={p.name} photo={p.photo} size={120} onClick={p.photo ? () => setZoom(true) : undefined} />
-          <h2>{p.name}</h2>
-          <div className="muted small">{ch.mood.emoji} {ch.mood.label} · {p.age} {p.age % 10 === 1 && p.age % 100 !== 11 ? 'год' : [2, 3, 4].includes(p.age % 10) && ![12, 13, 14].includes(p.age % 100) ? 'года' : 'лет'}</div>
-          {ch.builtin ? <span className="tag tag-init">встроенный персонаж</span> : <span className="tag tag-new">ваш персонаж</span>}
-        </div>
+        {p.photo ? (
+          <div className="profile-cover" onClick={() => setZoom(true)} title="Открыть фото">
+            <img src={p.photo} alt={p.name} />
+            <span className="cover-shade" />
+            <div className="cover-text">
+              <span className="cover-badge">{ch.builtin ? 'встроенный персонаж' : 'ваш персонаж'}</span>
+              <h2>{p.name}, {p.age}</h2>
+              <div className="small">{ch.mood.emoji} {ch.mood.label} · {p.city}</div>
+            </div>
+          </div>
+        ) : (
+          <div className="profile-hero">
+            <Avatar name={p.name} size={120} />
+            <h2>{p.name}</h2>
+            <div className="muted small">{ch.mood.emoji} {ch.mood.label} · {p.age} {p.age % 10 === 1 && p.age % 100 !== 11 ? 'год' : [2, 3, 4].includes(p.age % 10) && ![12, 13, 14].includes(p.age % 100) ? 'года' : 'лет'}</div>
+            {ch.builtin ? <span className="tag tag-init">встроенный персонаж</span> : <span className="tag tag-new">ваш персонаж</span>}
+          </div>
+        )}
+        {ch.closeness && <Closeness c={ch.closeness} />}
 
         <div className="info-rows">
           {p.bio && <div className="info-row"><span className="info-ico">ℹ️</span><div><div>{p.bio}</div><div className="small muted">о себе</div></div></div>}

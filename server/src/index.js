@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Store, DATA_DIR } from './store/store.js';
 import { getCharacter, TEMPERAMENTS, localTime } from './core/persona.js';
 import { moodSummary } from './core/mood.js';
+import { closeness } from './core/closeness.js';
 import { PARAMS, TOPICS, TOPIC_LIMITS, FEEDBACK_RULES } from './core/adaptation.js';
 import { openSession, skipTime, sendMessage, retryMessage, rateMessage, styleFeedback, serialized, requireCharacter } from './core/conversation.js';
 import { createCharacter, updateCharacter, deleteCharacter, generatePersona, characterSummary } from './core/characters.js';
@@ -43,6 +44,7 @@ function characterState(id) {
     messages: rec.messages,
     mood: { ...moodSummary(rec.mood, p.gender), log: rec.mood.log.slice(-60), baseline: p.baselineMood },
     memory: rec.memory,
+    closeness: closeness(rec),
     stories: {
       day: rec.stories.day,
       arcs: arcs.map((a) => ({ id: a.id, title: a.title, topic: a.topic, friend: a.friend, total: a.steps.length, done: rec.stories.progress[a.id] ?? 0 })),

@@ -6,6 +6,8 @@ import ChatView from './components/ChatView.jsx';
 import Profile from './components/Profile.jsx';
 import CharacterEditor from './components/CharacterEditor.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
+import Discover from './components/Discover.jsx';
+import NavRail from './components/NavRail.jsx';
 
 function useMedia(q) {
   const [m, setM] = useState(() => window.matchMedia(q).matches);
@@ -26,11 +28,12 @@ const RESET_TEXT = {
   stories: 'Начать истории персонажа заново?',
 };
 
-// Ссылкой можно открыть сразу нужный экран: #adapt, #mood, #memory, #stories, #news (профиль), #settings, #new, #chat;
+// Ссылкой можно открыть сразу нужный экран: #discover (каталог, он же стартовый), #adapt, #mood, #memory, #stories, #news (профиль), #settings, #new, #chat;
 // ?open=<id> — чат с конкретным персонажем (удобно для скриншотов)
 const HASH = location.hash.slice(1);
 const OPEN = new URLSearchParams(location.search).get('open');
 const PROFILE_TABS = ['mood', 'memory', 'stories', 'news', 'adapt'];
+const START_VIEW = HASH === 'discover' || (!HASH && !OPEN) ? 'discover' : 'chat';
 
 export default function App() {
   const [characters, setCharacters] = useState([]);
@@ -47,12 +50,14 @@ export default function App() {
   const [editor, setEditor] = useState(HASH === 'new' ? { mode: 'new' } : null);
   const [settings, setSettings] = useState(HASH === 'settings');
   const [menu, setMenu] = useState(false);
+  const [view, setView] = useState(START_VIEW); // 'discover' — каталог, 'chat' — переписка
   const [newsDraft, setNewsDraft] = useState(null);
   const [theme, setTheme] = useState(() => new URLSearchParams(location.search).get('theme') || localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   const narrow = useMedia('(max-width: 760px)');
   const wide = useMedia('(min-width: 1180px)');
   const activeRef = useRef(null);
   const started = useRef(false);
+  const opened = useRef(new Set()); // с кем в этой вкладке уже начата сессия
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('theme', theme); }, [theme]);
   useEffect(() => { if (ch) document.title = `${ch.persona.name} · Живой собеседник`; }, [ch?.persona.name]);
@@ -89,16 +94,21 @@ export default function App() {
     }
   }, [apply, toast]);
 
-  const openChat = useCallback(async (id) => {
+  const select = useCallback(async (id) => {
     activeRef.current = id;
     setActiveId(id);
     setNewsDraft(null);
     try { apply(await api.state(id)); } catch (e) { apply(e); if (e.network) setFatal(e.message); }
-    run('open', id, () => api.open(id), (r) => {
+  }, [apply]);
+
+  const openChat = useCallback(async (id) => {
+    await select(id);
+    opened.current.add(id);
+    return run('open', id, () => api.open(id), (r) => {
       if (r.error) toast('Персонаж не смог написать первым: ' + r.error, 'error');
       if (r.events?.length) toast(`Пока вас не было, произошло событий: ${r.events.length}`);
     });
-  }, [apply, run, toast]);
+  }, [select, run, toast]);
 
   useEffect(() => {
     if (started.current) return;
@@ -107,9 +117,11 @@ export default function App() {
       setMeta(r.meta);
       apply(r);
       if (window.matchMedia('(max-width: 760px)').matches && !PROFILE_TABS.includes(HASH) && HASH !== 'chat') setMobileView('list');
-      openChat(OPEN && r.characters.some((c) => c.id === OPEN) ? OPEN : r.id);
+      const first = OPEN && r.characters.some((c) => c.id === OPEN) ? OPEN : r.id;
+      // В каталоге только показываем состояние; первое сообщение персонаж пишет, когда открыт чат
+      if (START_VIEW === 'chat') openChat(first); else select(first);
     }).catch((e) => setFatal(e.message));
-  }, [apply, openChat]);
+  }, [apply, openChat, select]);
 
   if (!ch || !meta) {
     return (
@@ -160,6 +172,7 @@ export default function App() {
     apply(r);
     if (editor?.mode === 'new') {
       toast(r.arcsSource === 'template' ? 'Персонаж создан. AI недоступен — истории взяты из шаблона.' : 'Персонаж создан, его жизнь придумана');
+      setView('chat');
       openChat(r.id);
     } else {
       setCh(r.character);
@@ -169,10 +182,26 @@ export default function App() {
 
   const noAI = system.providers.every((p) => p.id === 'mock' || !p.configured);
   const showProfile = narrow ? mobileView === 'profile' : profileOpen;
+  /** Из каталога: открыть чат (и при необходимости вкладку профиля или черновик первой фразы). */
+  const onOpen = async (cid, { draft, tab: t } = {}) => {
+    setView('chat');
+    if (t) { setTab(t); setProfileOpen(true); }
+    setMobileView(t ? 'profile' : 'chat');
+    if (cid !== id || !opened.current.has(cid)) await openChat(cid);
+    if (draft) setNewsDraft({ text: draft });
+  };
+  const onView = (v) => {
+    setView(v);
+    if (v === 'chat') {
+      if (narrow) setMobileView('list');
+      if (!opened.current.has(id)) openChat(id);
+    }
+  };
+  const unreadTotal = characters.reduce((s, c) => s + (c.untold || 0), 0);
   const openProfile = () => (narrow ? setMobileView('profile') : setProfileOpen((v) => !v));
 
   return (
-    <div className={`app ${narrow ? 'narrow' : ''} ${wide ? 'wide' : ''} view-${mobileView}`}>
+    <div className={`app ${narrow ? 'narrow' : ''} ${wide ? 'wide' : ''} view-${mobileView} screen-${view}`}>
       {(fatal || system.simulateFailure || noAI) && (
         <div className={`banner ${fatal || system.simulateFailure ? 'error' : 'warn'}`}>
           {fatal || (system.simulateFailure ? 'Включена имитация сбоя AI — ответы не приходят.' : 'AI не настроен — работают офлайн-шаблоны.')}
@@ -180,14 +209,19 @@ export default function App() {
         </div>
       )}
       <div className="layout">
-        {(!narrow || mobileView === 'list') && (
+        {!narrow && (
+          <NavRail view={view} onView={onView} onCreate={() => setEditor({ mode: 'new' })} onSettings={() => setSettings(true)}
+            theme={theme} onTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} unread={unreadTotal} />
+        )}
+        {view === 'discover' && <Discover characters={characters} onOpen={onOpen} onCreate={() => setEditor({ mode: 'new' })} />}
+        {view === 'chat' && (!narrow || mobileView === 'list') && (
           <ChatList
             characters={characters} activeId={narrow ? null : id} typingId={pending?.kind === 'reply' || pending?.kind === 'open' ? pending.id : null} theme={theme}
-            onSelect={(cid) => { setMobileView('chat'); if (cid !== id) openChat(cid); }}
+            onSelect={(cid) => { setMobileView('chat'); if (cid !== id || !opened.current.has(cid)) openChat(cid); }}
             onCreate={() => setEditor({ mode: 'new' })} onMenu={() => setMenu(true)}
           />
         )}
-        {(!narrow || mobileView === 'chat') && (
+        {view === 'chat' && (!narrow || mobileView === 'chat') && (
           <ChatView
             key={id} ch={ch} meta={meta} pending={myPending} narrow={narrow}
             onSend={onSend} onRate={onRate} onRetry={onRetry} onStyle={onStyle} onSkip={onSkip}
@@ -195,7 +229,7 @@ export default function App() {
             onBack={() => setMobileView('list')} onProfile={openProfile}
           />
         )}
-        {showProfile && (
+        {view === 'chat' && showProfile && (
           <Profile
             ch={ch} meta={meta} tab={tab} setTab={setTab} pending={myPending} narrow={narrow}
             onClose={() => (narrow ? setMobileView('chat') : setProfileOpen(false))}
@@ -205,6 +239,10 @@ export default function App() {
           />
         )}
       </div>
+
+      {narrow && (view === 'discover' || mobileView === 'list') && (
+        <NavRail bottom view={view} onView={onView} onCreate={() => setEditor({ mode: 'new' })} onSettings={() => setSettings(true)} unread={unreadTotal} />
+      )}
 
       {menu && (
         <div className="drawer-backdrop" onClick={() => setMenu(false)}>

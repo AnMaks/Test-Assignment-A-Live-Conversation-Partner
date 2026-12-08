@@ -103,6 +103,25 @@ function BotMenu({ feedback, onStyle, onSkip, onClose, persona }) {
   );
 }
 
+/** Подсказки ответа (как быстрые ответы у talkie/pi): из того, что уже известно, без запроса к AI. */
+export function suggestions(ch) {
+  const p = ch.persona;
+  const out = [];
+  const userCount = ch.messages.filter((m) => m.role === 'user').length;
+  if (ch.memory.timeline.some((e) => !e.told)) out.push({ text: 'Что у тебя нового?' });
+  if (ch.memory.user.length === 0) out.push({ text: 'Меня зовут ', label: 'Рассказать о себе…', fill: true });
+  const friends = p.friends || [];
+  if (friends.length) out.push({ text: `Как там ${friends[(ch.stories.day + userCount) % friends.length].name}?` });
+  if (p.pet) out.push({ text: `Как поживает ${p.pet.name}?` });
+  const interests = p.interests || [];
+  if (interests.length) out.push({ text: `Расскажи про ${interests[userCount % interests.length]}` });
+  out.push({ text: 'Что интересного в городе?' });
+  out.push({ text: 'Как твоё настроение?' });
+  // Подсказки меняются по ходу разговора, но не больше трёх за раз
+  const shift = out.length > 3 ? userCount % (out.length - 2) : 0;
+  return [...out.slice(0, 1), ...out.slice(1).slice(shift), ...out.slice(1, 1 + shift)].slice(0, 3);
+}
+
 export default function ChatView({ ch, meta, pending, onSend, onRate, onRetry, onStyle, onSkip, newsDraft, clearNewsDraft, onBack, onProfile, narrow }) {
   const { persona, messages } = ch;
   const [text, setText] = useState('');
@@ -135,6 +154,11 @@ export default function ChatView({ ch, meta, pending, onSend, onRate, onRetry, o
     setText('');
     clearNewsDraft();
   };
+  const onSuggest = (sg) => {
+    if (sg.fill) { setText(sg.text); inputRef.current?.focus(); return; }
+    onSend(sg.text);
+  };
+  const quick = !text.trim() && !pending && messages.length > 0 ? suggestions(ch) : [];
 
   const status = pending === 'reply' || pending === 'open' ? 'печатает…' : pending === 'skip' ? 'проходит день…' : `в сети · ${ch.mood.emoji} ${ch.mood.label}`;
   const typingNow = pending === 'reply' || pending === 'open' || pending === 'skip';
@@ -185,7 +209,12 @@ export default function ChatView({ ch, meta, pending, onSend, onRate, onRetry, o
       </div>
 
       <div className="composer-wrap">
-        {newsDraft && (
+        {quick.length > 0 && (
+          <div className="suggest" aria-label="Подсказки ответа">
+            {quick.map((sg) => <button key={sg.text} onClick={() => onSuggest(sg)}>{sg.label || sg.text}</button>)}
+          </div>
+        )}
+        {newsDraft?.newsId && (
           <div className="reply-bar">
             <span className="reply-bar-line" />
             <span className="reply-bar-text"><b className="accent">Обсуждаем новость</b><span className="ellipsis">{newsDraft.title}</span></span>
