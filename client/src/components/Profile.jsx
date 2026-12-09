@@ -245,7 +245,7 @@ export const TABS = [
   { id: 'memory', label: 'Память' },
   { id: 'stories', label: 'Истории' },
   { id: 'news', label: 'Новости' },
-  { id: 'adapt', label: 'Адаптация' },
+  { id: 'adapt', label: 'Стиль общения' },
 ];
 
 /** Правая колонка: профиль персонажа как в Telegram + «внутренний мир» по вкладкам. */
@@ -274,7 +274,7 @@ export default function Profile({ ch, meta, tab, setTab, onClose, onReset, onSki
             <img src={p.photo} alt={p.name} />
             <span className="cover-shade" />
             <div className="cover-text">
-              <span className="cover-badge">{ch.builtin ? 'встроенный персонаж' : 'ваш персонаж'}</span>
+              <span className="cover-badge">{ch.builtin ? 'готовый персонаж' : 'ваш персонаж'}</span>
               <h2>{p.name}, {p.age}</h2>
               <div className="small">{ch.mood.emoji} {ch.mood.label} · {p.city}</div>
             </div>
@@ -284,7 +284,7 @@ export default function Profile({ ch, meta, tab, setTab, onClose, onReset, onSki
             <Avatar name={p.name} size={120} />
             <h2>{p.name}</h2>
             <div className="muted small">{ch.mood.emoji} {ch.mood.label} · {p.age} {p.age % 10 === 1 && p.age % 100 !== 11 ? 'год' : [2, 3, 4].includes(p.age % 10) && ![12, 13, 14].includes(p.age % 100) ? 'года' : 'лет'}</div>
-            {ch.builtin ? <span className="tag tag-init">встроенный персонаж</span> : <span className="tag tag-new">ваш персонаж</span>}
+            {ch.builtin ? <span className="tag tag-init">готовый персонаж</span> : <span className="tag tag-new">ваш персонаж</span>}
           </div>
         )}
         {ch.closeness && <Closeness c={ch.closeness} />}

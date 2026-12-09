@@ -48,7 +48,7 @@ function Why({ meta, timeline, persona }) {
       {meta.usedFacts?.length > 0 && <div><b>{g(persona, 'Учитывала', 'Учитывал')} факты:</b> {meta.usedFacts.join('; ')}</div>}
       {meta.emotionGuess && <div><b>Гипотеза о твоём состоянии:</b> {meta.emotionGuess} (не утверждение)</div>}
       {ev && <div><b>{g(persona, 'Рассказала', 'Рассказал')} историю:</b> «{ev.arcTitle}», шаг {ev.step}/{ev.totalSteps} (вымысел)</div>}
-      {meta.adaptationChanges?.length > 0 && <div><b>Адаптация:</b> {meta.adaptationChanges.map((c) => `${c.target} ${c.before}→${c.after} (${c.reason})`).join('; ')}</div>}
+      {meta.adaptationChanges?.length > 0 && <div><b>Стиль общения:</b> {meta.adaptationChanges.map((c) => `${c.target} ${c.before}→${c.after} (${c.reason})`).join('; ')}</div>}
       {meta.style && <div><b>Стиль:</b> длина {meta.style.verbosity}, юмор {meta.style.humor}, вопросы {meta.style.questions}, инициатива {meta.style.initiative}</div>}
       <div className="muted"><b>Модель:</b> {meta.provider} / {meta.model}{meta.fallbackUsed ? ' (запасной провайдер)' : ''}{meta.attempts?.some((a) => !a.skipped) ? ` — до этого не ответили: ${meta.attempts.filter((a) => !a.skipped).map((a) => `${a.provider} (${a.error})`).join(', ')}` : ''}</div>
     </div>
@@ -82,7 +82,7 @@ function Message({ m, persona, timeline, onRate, onRetry, busy, isNew, groupEnd,
           <span className="reactions">
             <button className={m.rating > 0 ? 'on' : ''} onClick={() => onRate(m.id, 1)} title="Нравится — тема станет важнее" aria-label="Нравится"><ThumbsUp size={14} /></button>
             <button className={m.rating < 0 ? 'on' : ''} onClick={() => onRate(m.id, -1)} title="Не нравится — тема станет реже" aria-label="Не нравится"><ThumbsDown size={14} /></button>
-            <button className={open ? 'on' : ''} onClick={() => setOpen(!open)} title="Почему так ответил(а)?" aria-label="Почему так ответил(а)?"><Info size={14} /></button>
+            <button className={open ? 'on' : ''} onClick={() => setOpen(!open)} title={g(persona, 'Почему она так ответила?', 'Почему он так ответил?')} aria-label={g(persona, 'Почему она так ответила?', 'Почему он так ответил?')}><Info size={14} /></button>
           </span>
         )}
         {open && m.meta && <Why meta={m.meta} timeline={timeline} persona={persona} />}
@@ -215,8 +215,8 @@ export default function ChatView({ ch, meta, pending, onSend, onRate, onRetry, o
             <div className="nudge anim">
               <ShieldCheck size={22} />
               <div className="grow">
-                <b>Сохранить этот разговор?</b>
-                <div className="small">Сейчас вы гость — переписка исчезнет после закрытия браузера. В аккаунт она перенесётся целиком, вместе с тем, что {g(persona, 'она', 'он')} о вас {g(persona, 'запомнила', 'запомнил')}.</div>
+                <b>Сохранить разговор?</b>
+                <div className="small">Создайте аккаунт за 10 секунд — переписка и всё, что {g(persona, 'она', 'он')} о вас {g(persona, 'запомнила', 'запомнил')}, перенесутся в него. Без аккаунта разговор исчезнет, когда вы закроете браузер.</div>
                 <div className="row-btns"><button className="btn grad" onClick={onRegister}>Создать аккаунт</button><button className="btn" onClick={hideNudge}>Позже</button></div>
               </div>
             </div>

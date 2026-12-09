@@ -78,7 +78,7 @@ function reply({ persona: p, userText = '', mood, analysis = {}, userFacts = [],
   if (/что ты (помнишь|знаешь) обо мне|помнишь меня|что я тебе рассказ/.test(t)) {
     out.push(userFacts.length
       ? 'Помню вот что: ' + userFacts.slice(-4).map((f) => f.text).join('; ') + '.'
-      : 'Честно, пока почти ничего — ты мне о себе ещё не рассказывал(а).');
+      : 'Честно, пока почти ничего. Расскажи о себе — я запомню.');
   } else if (news && /новост|слышал|что там|в городе|произошло|обсуд/.test(t)) {
     out.push(`Вот что пишут: ${q(news.title)} [news:${news.id}]. Я знаю только то, что в заголовке и анонсе, так что подробности лучше смотреть в источнике.`);
     if (news.summary) out.push('Если коротко: ' + news.summary.slice(0, 160) + (news.summary.length > 160 ? '…' : ''));

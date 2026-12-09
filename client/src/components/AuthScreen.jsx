@@ -19,7 +19,7 @@ export default function AuthScreen({ onDone, onClose, firstRun, mode: initialMod
       <section className="auth-promo">
         <div className="rail-logo big">ЖС</div>
         <h1>Живой собеседник</h1>
-        <p>Персонажи с характером, настроением и памятью. Между разговорами у них идёт своя жизнь, а новости города — настоящие, со ссылками.</p>
+        <p>Аккаунт нужен, чтобы разговор не терялся: память, истории и чаты сохранятся, а писать можно будет и из Telegram.</p>
         <ul>
           <li><MessageCircle size={18} /> Переписка на сайте и в Telegram — одна и та же</li>
           <li><Brain size={18} /> Персонаж помнит вас и своих близких</li>

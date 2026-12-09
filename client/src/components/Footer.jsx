@@ -20,9 +20,9 @@ export default function Footer({ onChats, onCreate, onHelp, onAccount, onTelegra
       <div className="footer-inner">
         <div className="footer-brand">
           <div className="footer-logo"><span className="rail-logo">ЖС</span><b>Живой собеседник</b></div>
-          <p className="small">Собеседники с характером, настроением и памятью. Между разговорами у них идёт своя жизнь, а новости города — настоящие, со ссылками.</p>
+          <p className="small">Место, где можно просто поговорить — с тем, кто помнит ваш прошлый разговор и сам расскажет, что у него нового.</p>
           {guest
-            ? <button className="btn grad" onClick={onRegister}><UserRound size={16} /> Создать аккаунт</button>
+            ? <button className="btn" onClick={onRegister}><UserRound size={16} /> Создать аккаунт</button>
             : <span className="small footer-count">Персонажей у вас: {characters}</span>}
         </div>
         {col('Разделы', [
@@ -42,7 +42,7 @@ export default function Footer({ onChats, onCreate, onHelp, onAccount, onTelegra
         ])}
       </div>
       <div className="footer-bottom">
-        <span className="small">© {year} Живой собеседник · прототип. Персонажи — AI и могут ошибаться; истории из их жизни — вымысел, новости — из открытых источников со ссылкой.</span>
+        <span className="small">© {year} Живой собеседник. Персонажи — AI и могут ошибаться; истории из их жизни — вымысел, новости — из открытых источников со ссылкой.</span>
         <span className="small footer-credits">Иконки — Lucide (ISC) · лица — StyleGAN, несуществующие люди · кот — Wikimedia Commons (CC0)</span>
         <button className="footer-top" onClick={() => scrollTo('.discover-head')} aria-label="Наверх" title="Наверх"><ArrowUp size={18} /></button>
       </div>

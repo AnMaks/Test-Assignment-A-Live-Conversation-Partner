@@ -195,7 +195,7 @@ export default function App() {
 
   const onSend = (text, newsId) => run('reply', id, () => api.send(id, text, newsId), (r) => {
     const c = r.reply?.meta?.adaptationChanges;
-    if (c?.length) toast('Адаптация: ' + describeChanges(c));
+    if (c?.length) toast('Стиль общения: ' + describeChanges(c));
     if (r.reply?.meta?.fallbackUsed) toast(`Основной AI-провайдер не ответил, ответил запасной: ${r.reply.meta.provider}`, 'warn');
   });
   const onRetry = (mid) => run('reply', id, () => api.retry(id, mid));
@@ -205,7 +205,7 @@ export default function App() {
   const onReset = async (part) => { if (await ask({ text: RESET_TEXT[part], ok: RESET_OK[part] || 'Сбросить', danger: true })) run(null, id, () => api.reset(id, part), () => toast('Сброшено')); };
   const onToggleFailure = (on) => run(null, id, () => api.simulateFailure(on), () => toast(on ? 'Сбой AI включён: следующие ответы не придут' : 'Сбой AI выключен', on ? 'warn' : 'info'));
   const onDiscuss = (n) => {
-    setNewsDraft({ newsId: n.id, title: n.title, text: `Видел(а) новость «${n.title}»? Что думаешь?` });
+    setNewsDraft({ newsId: n.id, title: n.title, text: `Ты ${ch.persona.gender === 'm' ? 'видел' : 'видела'} новость «${n.title}»? Что думаешь?` });
     if (narrow) setMobileView('chat');
   };
   const onDelete = async () => {
@@ -268,20 +268,10 @@ export default function App() {
 
   return (
     <div className={`app ${narrow ? 'narrow' : ''} ${wide ? 'wide' : ''} view-${mobileView} screen-${view}`}>
-      {guest && !fatal && (
-        <div className="banner guest">
-          {narrow
-            ? <span>Гость: <b>переписка не сохранится</b></span>
-            : <span><Hand size={15} className="inline-ico" /> Вы в гостевом режиме: можно общаться, но <b>переписка не сохранится</b> после закрытия браузера.</span>}
-          <button className="banner-btn" onClick={() => openAuth('register')}>{narrow ? 'Сохранить' : 'Сохранить — создать аккаунт'}</button>
-          <button className="link banner-login" onClick={() => openAuth('login')}>Войти</button>
-        </div>
-      )}
       {(fatal || system.simulateFailure || noAI) && (
         <div className={`banner ${fatal || system.simulateFailure ? 'error' : 'warn'}`}>
-          {fatal || (system.simulateFailure ? 'Включена имитация сбоя AI — ответы не приходят.' : 'AI не настроен — работают офлайн-шаблоны.')}
-          {!fatal && admin && <button className="link" onClick={() => setSettings(true)}>{system.simulateFailure ? 'Выключить' : 'Добавить API-ключ'}</button>}
-          {!fatal && !admin && noAI && <span>Ключи добавляет администратор.</span>}
+          {fatal || (system.simulateFailure ? 'Включена имитация сбоя AI: ответы не приходят.' : admin ? 'Персонажи отвечают в упрощённом режиме: AI ещё не подключён.' : 'Сейчас персонажи отвечают в упрощённом режиме — коротко и по шаблону.')}
+          {!fatal && admin && <button className="link" onClick={() => setSettings(true)}>{system.simulateFailure ? 'Выключить' : 'Подключить AI'}</button>}
         </div>
       )}
       <div className="layout">
@@ -327,7 +317,7 @@ export default function App() {
             <div className="drawer-hero">
               <Avatar name={ch.persona.name} photo={ch.persona.photo} size={56} />
               <b>Живой собеседник</b>
-              <span className="small">AI: {system.providers.filter((p) => p.configured).map((p) => p.label).join(' → ') || 'не настроен'}</span>
+              {admin && <span className="small">AI: {system.providers.filter((p) => p.configured).map((p) => p.label).join(' → ') || 'не подключён'}</span>}
             </div>
             <button onClick={() => { setMenu(false); setEditor({ mode: 'new' }); }}><UserPlus size={20} /> Создать персонажа</button>
             <button onClick={() => { setMenu(false); onAccount(); }}>{guest ? <><LogIn size={20} /> Войти или создать аккаунт</> : <><UserRound size={20} /> Аккаунт и Telegram</>}</button>
@@ -335,7 +325,7 @@ export default function App() {
             <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <><Sun size={20} /> Светлая тема</> : <><Moon size={20} /> Тёмная тема</>}</button>
             <button onClick={() => { setMenu(false); openProfile(); }}><Info size={20} /> Профиль: {ch.persona.shortName}</button>
             <button onClick={() => { setMenu(false); setHelp(true); }}><HelpCircle size={20} /> Помощь и частые вопросы</button>
-            <div className="drawer-foot small muted">Прототип: персонаж с характером, настроением, памятью, своими историями и реальными новостями города.</div>
+            <div className="drawer-foot small muted">Помнит вас · живёт своей жизнью · обсуждает новости города</div>
           </nav>
         </div>
       )}

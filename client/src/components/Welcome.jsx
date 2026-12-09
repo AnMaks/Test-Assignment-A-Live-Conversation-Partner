@@ -39,7 +39,7 @@ export default function Welcome({ characters, initialName = '', onOpen, onCreate
         {step === 0 && (
           <form className="welcome-body anim" onSubmit={(e) => { e.preventDefault(); saveName(); setStep(1); }}>
             <div className="welcome-faces">{characters.slice(0, 3).map((c) => <Avatar key={c.id} name={c.name} photo={c.photo} size={64} />)}</div>
-            <h2>Привет! Здесь живут собеседники с характером</h2>
+            <h2>Привет! Давайте познакомимся</h2>
             <ul className="welcome-points">
               <li><Brain size={18} /> Помнят, что вы рассказали, — и всё запомненное можно посмотреть и стереть</li>
               <li><BookOpen size={18} /> Между разговорами у них идёт своя жизнь, и они сами о ней рассказывают</li>

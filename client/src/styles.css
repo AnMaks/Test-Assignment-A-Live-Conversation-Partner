@@ -899,3 +899,46 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
   .card-cta { display: inline-flex; }
 }
 .hero-dots button.on { width: 40px; background: none; }
+
+/* =====================================================================
+   Контент: заголовок с ценностью, одно главное действие
+   ===================================================================== */
+.intro { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr); gap: 28px; align-items: center; padding: 8px 0 4px; }
+.intro-text { display: grid; gap: 14px; justify-items: start; }
+.intro-text h1 { margin: 0; font-size: clamp(28px, 3.6vw, 44px); line-height: 1.12; letter-spacing: -0.5px; font-weight: 800; }
+.intro-text p { margin: 0; font-size: 17px; line-height: 1.5; color: var(--muted); max-width: 560px; }
+.intro-cta { padding: 14px 24px; font-size: 17px; border-radius: 16px; box-shadow: 0 8px 24px color-mix(in srgb, #7c5cf0 38%, transparent); }
+.intro-cta svg { transition: transform 0.18s var(--ease); }
+.intro-cta:hover svg { transform: translateX(3px); }
+.intro-meet { position: relative; border-radius: 22px; overflow: hidden; aspect-ratio: 4 / 5; max-height: 360px; justify-self: end; width: 100%; max-width: 300px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16); transition: box-shadow 0.2s, outline-color 0.2s; outline: 2px solid transparent; outline-offset: 3px; }
+.intro-meet:hover { outline-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2); }
+.intro-meet img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 20%; transform: scale(1.05); }
+.intro-meet::after { content: ''; position: absolute; inset: -1px; background: linear-gradient(180deg, transparent 45%, rgba(0, 0, 0, 0.78)); }
+.intro-meet-text { position: absolute; left: 16px; right: 16px; bottom: 14px; z-index: 1; display: grid; gap: 2px; color: #fff; text-align: left; }
+.intro-meet-text b { font-size: 20px; }
+.intro-meet-text .small { opacity: 0.92; }
+.intro-meet-text .small:first-child { text-transform: uppercase; letter-spacing: 0.8px; font-size: 11.5px; font-weight: 600; opacity: 0.8; }
+
+/* Второстепенные действия — спокойнее главного */
+.card .btn.card-cta { background: transparent; color: var(--accent); border: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+.card .btn.card-cta:hover:not(:disabled) { background: var(--accent); color: #fff; border-color: var(--accent); }
+.section-row .discover-search { flex: 1 1 260px; max-width: 360px; margin-left: auto; }
+
+/* Порядок блоков теперь одинаковый на всех экранах (задан разметкой) */
+.sec-chars, .sec-hero, .vibe, .sec-how, .trust, .faq-section { order: 0; }
+
+@media (max-width: 760px) {
+  .intro { grid-template-columns: 1fr; gap: 14px; padding-top: 4px; }
+  .intro-text { gap: 10px; }
+  .intro-text h1 { font-size: 26px; }
+  .intro-text p { font-size: 15px; }
+  .intro-cta { width: 100%; justify-content: center; }
+  .intro-meet { order: -1; aspect-ratio: auto; height: 96px; max-width: none; justify-self: stretch; border-radius: 18px; }
+  .intro-meet img { width: 96px; right: auto; transform: none; }
+  .intro-meet::after { display: none; }
+  .intro-meet { background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
+  .intro-meet-text { left: 112px; top: 12px; bottom: 12px; color: var(--text); align-content: center; }
+  .intro-meet-text b { font-size: 17px; }
+  .intro-meet-text .small:first-child { color: var(--accent); opacity: 1; }
+  .discover-head > div > .small { display: block; }
+}

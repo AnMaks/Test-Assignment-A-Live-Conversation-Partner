@@ -17,7 +17,7 @@ export const VIBES = [
     score: (c) => ({ excited: 3, happy: 3, calm: 1 }[c.mood.id] || 0) + (c.temperament === 'cheerful' || c.temperament === 'energetic' ? 1 : 0) },
   { id: 'sad', emoji: '😔', label: 'Грустно', draft: 'Мне сегодня грустновато. Поговоришь со мной?',
     score: (c) => ({ calm: 3, happy: 2 }[c.mood.id] || 0) + (c.temperament === 'calm' ? 2 : 0) },
-  { id: 'tired', emoji: '😴', label: 'Устал(а)', draft: 'Устал(а) за день. Расскажи что-нибудь спокойное?',
+  { id: 'tired', emoji: '😴', label: 'Тяжёлый день', draft: 'День был тяжёлый. Расскажи что-нибудь спокойное?',
     score: (c) => ({ calm: 3, tired: 2, neutral: 1 }[c.mood.id] || 0) + (c.temperament === 'calm' || c.temperament === 'melancholic' ? 1 : 0) },
   { id: 'stories', emoji: '🍿', label: 'Хочу историй', draft: 'Что у тебя нового? Рассказывай!',
     score: (c) => c.untold * 3 + c.series.reduce((s, a) => s + a.done, 0) * 0.1 },
@@ -49,7 +49,6 @@ function Hero({ characters, onOpen, onCreate }) {
       const fresh = c.series.find((a) => a.fresh);
       if (fresh) s.push({ key: 'fresh-' + c.id, kicker: 'Новая история', title: `${c.shortName}: «${fresh.title}»`, text: `Шаг ${fresh.done} из ${fresh.total}. ${g(c, 'Она', 'Он')} ещё не ${g(c, 'рассказала', 'рассказал')} вам, что случилось.`, photo: c.photo, name: c.name, cta: 'Узнать', act: () => onOpen(c.id, { draft: 'Что у тебя нового? Рассказывай!' }) });
     }
-    s.push({ key: 'create', kicker: 'Свой персонаж', title: 'Опишите человека, а AI придумает ему жизнь', text: 'Биография, друзья, привычки и сюжеты, которые развиваются между разговорами.', photo: null, cta: 'Создать', act: onCreate });
     const c = characters[0];
     if (c) s.push({ key: 'news', kicker: 'Реальные новости', title: `${c.city}: свежие новости с источниками`, text: `${c.shortName} читает местные новости и может обсудить их со ссылкой на источник.`, photo: c.photo, name: c.name, cta: 'Обсудить', act: () => onOpen(c.id, { tab: 'news' }) });
     return s.slice(0, 5);
@@ -69,6 +68,7 @@ function Hero({ characters, onOpen, onCreate }) {
   }, [playing, slides.length, i]);
   const go = (k) => { setTook(true); setI((k + slides.length) % slides.length); };
   const touch = useRef(null);
+  if (!slides.length) return null;
   const cur = slides[i % slides.length];
   return (
     <section
@@ -139,7 +139,7 @@ function HowItWorks({ characters, onOpen }) {
     { Ico: Brain, title: 'Помнит вас', text: 'Имя, работу, питомца — всё, что вы рассказали. Запомненное видно и стирается одной кнопкой.', tab: 'memory', cta: 'Что помнит' },
     { Ico: BookOpen, title: 'Живёт своей жизнью', text: 'Между разговорами у персонажа случаются события, и он сам о них рассказывает.', tab: 'stories', cta: 'Хроника' },
     { Ico: Newspaper, title: 'Настоящие новости', text: 'Обсуждает свежие новости своего города, всегда со ссылкой на источник.', tab: 'news', cta: 'Новости' },
-    { Ico: SlidersHorizontal, title: 'Подстраивается', text: 'Попросите короче или серьёзнее — стиль изменится, а характер останется прежним.', tab: 'adapt', cta: 'Адаптация' },
+    { Ico: SlidersHorizontal, title: 'Подстраивается', text: 'Попросите короче или серьёзнее — стиль изменится, а характер останется прежним.', tab: 'adapt', cta: 'Стиль общения' },
   ];
   return (
     <section className="sec-how">
@@ -159,7 +159,7 @@ function HowItWorks({ characters, onOpen }) {
 }
 
 /** «Ваши данные» (как «Privacy by default» у Kindroid): коротко и честно, что где хранится. */
-function Trust({ guest, onRegister }) {
+function Trust({ guest }) {
   const items = [
     [Lock, guest ? 'Сейчас вы гость: переписка живёт только в памяти сервера и исчезнет, когда вы закроете браузер.' : 'Переписка хранится только на этом сервере, в вашем аккаунте. Пароль — в виде хэша.'],
     [Eraser, 'Память, настроение, истории и весь чат можно сбросить в профиле персонажа в любой момент.'],
@@ -169,8 +169,37 @@ function Trust({ guest, onRegister }) {
     <section className="trust">
       <div className="trust-head"><ShieldCheck size={22} /><h3>Ваши данные под контролем</h3></div>
       <ul>{items.map(([Ico, t]) => <li key={t}><Ico size={17} /><span>{t}</span></li>)}</ul>
-      {guest && <button className="btn grad" onClick={onRegister}>Сохранить переписку — создать аккаунт</button>}
     </section>
+  );
+}
+
+/**
+ * Первый экран: о чём сайт одной фразой и одно главное действие — написать первому собеседнику.
+ * Рядом знакомим с Верой, чтобы дальше («Чем Вера отличается…») было понятно, о ком речь.
+ */
+function Intro({ characters, onOpen }) {
+  const c = characters.find((x) => x.id === 'vera') || characters[0];
+  if (!c) return null;
+  const talked = c.msgCount > 0;
+  const start = () => onOpen(c.id);
+  return (
+    <header className="discover-head intro">
+      <div className="intro-text">
+        <h1>AI-собеседник, который помнит вас и живёт своей жизнью</h1>
+        <p>Расскажите о себе — {g(c, 'она', 'он')} запомнит. Вернитесь завтра — у {g(c, 'неё', 'него')} будут свои новости.</p>
+        <button className="btn grad big intro-cta" onClick={start}>{talked ? 'Продолжить разговор' : 'Начать разговор'} <ArrowRight size={18} /></button>
+        <span className="small muted">Без регистрации. Аккаунт понадобится, только чтобы сохранить разговор.</span>
+      </div>
+      <button className="intro-meet" onClick={start} aria-label={`Написать: ${c.name}`}>
+        {c.photo ? <img src={c.photo} alt="" /> : <Avatar name={c.name} size={120} />}
+        <span className="intro-meet-text">
+          <span className="small">Знакомьтесь</span>
+          <b>{c.shortName}, {c.age}</b>
+          <span className="small">{c.occupation.split(/[;,]/)[0]} · {c.city}</span>
+          <span className="small">{c.mood.emoji} сейчас {c.mood.label}</span>
+        </span>
+      </button>
+    </header>
   );
 }
 
@@ -209,7 +238,7 @@ export default function Discover({ characters, onOpen, onCreate, guest, onRegist
   const [q, setQ] = useState('');
   const cities = [...new Set(characters.map((c) => c.city))];
   const filters = [
-    ['all', 'Все'], ['fav', 'Избранное', Heart], ['fresh', 'С новостями', Sparkles], ['builtin', 'Встроенные'], ['mine', 'Мои'], ['f', 'Женщины'], ['m', 'Мужчины'],
+    ['all', 'Все'], ['fav', 'Избранное', Heart], ['fresh', 'С новостями', Sparkles], ['builtin', 'Готовые'], ['mine', 'Мои'], ['f', 'Женщины'], ['m', 'Мужчины'],
     ...(cities.length > 1 ? cities.map((c) => ['city:' + c, c, MapPin]) : []),
   ];
   const test = {
@@ -233,24 +262,17 @@ export default function Discover({ characters, onOpen, onCreate, guest, onRegist
   return (
     <main className="discover">
       <div className="discover-inner">
-        <header className="discover-head">
-          <div>
-            <h2>Обзор</h2>
-            <span className="small muted">Собеседники с характером, настроением, памятью и своей жизнью</span>
-          </div>
-          <label className="search discover-search">
-            <Search size={18} />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Имя, профессия, интерес" />
-          </label>
-        </header>
-
-        <Hero characters={characters} onOpen={onOpen} onCreate={onCreate} />
-        <VibePicker characters={characters} onOpen={onOpen} />
-        <HowItWorks characters={characters} onOpen={onOpen} />
+        <Intro characters={characters} onOpen={onOpen} />
 
         <section className="sec-chars">
           <div className="section-row">
             <h3>Персонажи</h3>
+            {many && (
+              <label className="search discover-search">
+                <Search size={18} />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Имя, профессия, интерес" />
+              </label>
+            )}
             {many && (
               <select value={sort} onChange={(e) => setSort(e.target.value)} className="sort" aria-label="Сортировка">
                 {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -278,7 +300,10 @@ export default function Discover({ characters, onOpen, onCreate, guest, onRegist
           )}
         </section>
 
-        <Trust guest={guest} onRegister={onRegister} />
+        <VibePicker characters={characters} onOpen={onOpen} />
+        <HowItWorks characters={characters} onOpen={onOpen} />
+        <Hero characters={characters} onOpen={onOpen} onCreate={onCreate} />
+        <Trust guest={guest} />
 
         <section className="faq-section">
           <div className="section-row"><h3>Частые вопросы</h3><button className="link" onClick={onHelp}><HelpCircle size={16} /> Вся помощь</button></div>
