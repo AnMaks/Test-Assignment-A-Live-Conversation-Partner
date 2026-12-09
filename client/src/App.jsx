@@ -284,7 +284,7 @@ export default function App() {
           <NavRail view={view} onView={onView} onCreate={() => setEditor({ mode: 'new' })} onSettings={admin ? () => setSettings(true) : null}
             theme={theme} onTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} unread={unreadTotal} user={me?.user} onAccount={onAccount} onHelp={() => setHelp(true)} />
         )}
-        {view === 'discover' && <Discover characters={characters} onOpen={onOpen} onCreate={() => setEditor({ mode: 'new' })} guest={guest} onRegister={() => openAuth('register')} onHelp={() => setHelp(true)} />}
+        {view === 'discover' && <Discover characters={characters} onOpen={onOpen} onCreate={() => setEditor({ mode: 'new' })} guest={guest} onRegister={() => openAuth('register')} onHelp={() => setHelp(true)} onChats={() => onView('chat')} onAccount={onAccount} />}
         {view === 'chat' && (!narrow || mobileView === 'list') && (
           <ChatList
             characters={characters} activeId={narrow ? null : id} typingId={pending?.kind === 'reply' || pending?.kind === 'open' ? pending.id : null} theme={theme}

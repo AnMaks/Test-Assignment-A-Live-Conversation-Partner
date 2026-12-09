@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Heart, Plus, MessageCircle, MapPin, Sparkles, Search, ArrowRight, Brain, BookOpen, Newspaper, SlidersHorizontal, ShieldCheck, Lock, Eraser, Bot, HelpCircle, FilterX } from 'lucide-react';
 import Avatar from './Avatar.jsx';
 import { Faq } from './Help.jsx';
+import Footer from './Footer.jsx';
 
 // «Обзор» — каталог персонажей. Приёмы взяты у похожих сервисов (см. docs/redesign-research.md):
 // баннер-карусель, подбор по настроению, чипы фильтров и портретные карточки.
@@ -163,7 +164,7 @@ function Card({ c, fav, onFav, onOpen }) {
       </div>
       <div className="card-body">
         <p className="card-tagline">{c.bio || c.traits.join(', ')}</p>
-        <div className="card-tags">{c.interests.slice(0, 3).map((t) => <span key={t} className="chip-sm">{t}</span>)}</div>
+        <div className="card-tags" title={c.interests.join(', ')}>{c.interests.slice(0, 2).map((t) => <span key={t} className="chip-sm">{t}</span>)}{c.interests.length > 2 && <span className="chip-sm chip-more">+{c.interests.length - 2}</span>}</div>
         <div className="card-foot">
           <span className="small muted" title="Сообщений в переписке"><MessageCircle size={13} /> {msgs(c.msgCount)}</span>
           <span className="small muted" title={`Близость: ${c.closeness.points} очков`}>{c.closeness.emoji} {c.closeness.label}</span>
@@ -174,7 +175,7 @@ function Card({ c, fav, onFav, onOpen }) {
   );
 }
 
-export default function Discover({ characters, onOpen, onCreate, guest, onRegister, onHelp }) {
+export default function Discover({ characters, onOpen, onCreate, guest, onRegister, onHelp, onChats, onAccount }) {
   const [fav, toggleFav] = useFavorites();
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('recent');
@@ -249,6 +250,7 @@ export default function Discover({ characters, onOpen, onCreate, guest, onRegist
           <Faq />
         </section>
       </div>
+      <Footer onChats={onChats} onCreate={onCreate} onHelp={onHelp} onAccount={onAccount} guest={guest} onRegister={onRegister} characters={characters.length} />
     </main>
   );
 }
