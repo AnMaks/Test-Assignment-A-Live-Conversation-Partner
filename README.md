@@ -4,8 +4,10 @@ AI-персонаж с характером, настроением и памя�
 
 **Вера Соколова, 29 лет** — иллюстратор из Санкт-Петербурга, по выходным бариста. Живёт с котом Пикселем, дружит с Лёшей, Дашей и соседкой Мариной Петровной. Ироничная, может не согласиться, честно говорит «не знаю».
 
-![Главная](docs/screenshots/10-discover.png)
-![Чат и профиль](docs/screenshots/01-telegram-chat-profile.png)
+![Главная](docs/screenshots/01-home.png)
+![Чат и профиль](docs/screenshots/02-chat-profile.png)
+
+Другие экраны — в разделе [Скриншоты](#скриншоты).
 
 **Стек:** Node.js, Express 5, React 19, Vite 7, SQLite. AI — любой OpenAI-совместимый API.
 
@@ -139,6 +141,16 @@ npm run dev
 - AI может придумать бытовую мелочь.
 - Нет подтверждения почты и восстановления пароля.
 - Telegram-бот отвечает пользователям по очереди.
+
+## Скриншоты
+
+| | |
+|---|---|
+| **Настроение и его причины**<br>![Настроение и его причины](docs/screenshots/03-mood.png) | **Память**<br>![Память](docs/screenshots/04-memory.png) |
+| **Истории**<br>![Истории](docs/screenshots/05-stories.png) | **Новости с источниками**<br>![Новости с источниками](docs/screenshots/06-news.png) |
+| **Стиль общения**<br>![Стиль общения](docs/screenshots/07-style.png) | **Тёмная тема**<br>![Тёмная тема](docs/screenshots/08-dark.png) |
+| **Сбой AI: сообщение сохранено**<br>![Сбой AI: сообщение сохранено](docs/screenshots/09-error-retry.png) | **Настройки AI**<br>![Настройки AI](docs/screenshots/10-ai-settings.png) |
+| **Создание персонажа**<br>![Создание персонажа](docs/screenshots/11-create-character.png) | **На телефоне**<br>![На телефоне](docs/screenshots/12-mobile.png) |
 
 ## Где что лежит
 

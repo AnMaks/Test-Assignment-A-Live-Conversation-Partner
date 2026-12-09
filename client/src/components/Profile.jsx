@@ -196,7 +196,7 @@ function AdaptationTab({ ch, meta, onReset }) {
   const { params, topics, topicLimits } = meta;
   return (
     <div>
-      <p className="small muted">Обратная связь меняет только <b>стиль</b> в заданных границах. Характер {ch.persona.shortName} не меняется.</p>
+      <p className="small muted">Обратная связь меняет только <b>стиль</b> в заданных границах. Характер и биография не меняются.</p>
       {Object.entries(params).map(([k, p]) => <Bar key={k} value={ad.params[k]} min={p.min} max={p.max} start={p.start} label={p.label} hint={p.hint} />)}
       <h4>Важность тем</h4>
       <div className="topics">
