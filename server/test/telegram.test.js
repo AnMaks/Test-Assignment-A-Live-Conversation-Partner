@@ -15,6 +15,7 @@ process.env.SETTINGS_FILE = path.join(tmp, 'settings.json');
 process.env.LLM_PROVIDER = 'mock';
 process.env.LLM_FALLBACKS = '';
 process.env.NEWS_LIVE = '0';
+process.env.TYPING_DELAY = '0';
 for (const k of ['GROQ_API_KEY', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'CUSTOM_API_KEY']) delete process.env[k];
 
 const accounts = await import('../src/auth/accounts.js');

@@ -12,6 +12,19 @@ import { openSession, skipTime, sendMessage, retryMessage } from '../core/conver
 import { characterSummary } from '../core/characters.js';
 import { getNews } from '../news/news.js';
 import { telegramAllowed } from '../auth/limits.js';
+import { typingDelay } from '../core/humanize.js';
+
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+/** Несколько коротких сообщений подряд, перед каждым следующим — «печатает…» (как живой человек). */
+async function sendBurst(api, chatId, ch, msgs, prefix = '') {
+  for (let i = 0; i < msgs.length; i++) {
+    if (i > 0) {
+      await api.call('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+      if (process.env.TYPING_DELAY !== '0') await sleep(typingDelay(msgs[i].text));
+    }
+    await api.call('sendMessage', { chat_id: chatId, text: (i === 0 ? prefix : '') + formatMessage(ch, msgs[i]), parse_mode: 'HTML', disable_web_page_preview: true });
+  }
+}
 
 const API_BASE = () => process.env.TELEGRAM_API_BASE || 'https://api.telegram.org';
 
@@ -133,7 +146,7 @@ export async function handleUpdate(update, api) {
       const fresh = getCharacter(store.state, ch.id);
       const events = (r.events || []).map((e) => `⏩ День ${e.day}: «${esc(e.arcTitle)}»`).join('\n');
       if (events) await send(`<i>${events}</i>`);
-      if (r.opener) return send(formatMessage(fresh, r.opener));
+      if (r.openers?.length) return sendBurst(api, chatId, fresh, r.openers);
       return send(r.error ? 'Персонаж не смог рассказать: ' + esc(r.error) : 'Ничего нового не произошло.');
     }
     case 'retry': {
@@ -153,7 +166,7 @@ async function reply(api, chatId, store, id, fn) {
   await api.call('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
   try {
     const r = await fn();
-    return api.call('sendMessage', { chat_id: chatId, text: formatMessage(getCharacter(store.state, id), r.reply), parse_mode: 'HTML', disable_web_page_preview: true });
+    return sendBurst(api, chatId, getCharacter(store.state, id), r.replies?.length ? r.replies : [r.reply]);
   } catch (e) {
     // Сообщение пользователя уже сохранено — его можно повторить отсюда или с сайта
     return api.call('sendMessage', { chat_id: chatId, text: `⚠️ Не получилось ответить: ${esc(e.message)}\nСообщение сохранено — отправьте /retry, когда AI снова будет доступен.`, parse_mode: 'HTML' });
@@ -174,12 +187,12 @@ async function handleCallback(q, api) {
   await api.call('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
   const r = await openSession(store, id);
   const fresh = getCharacter(store.state, id);
-  const last = r.opener || [...fresh.rec.messages].reverse().find((m) => m.role === 'assistant');
+  const last = r.openers?.length ? r.openers : [[...fresh.rec.messages].reverse().find((m) => m.role === 'assistant')].filter(Boolean);
   const intro = `Теперь вы пишете <b>${esc(ch.persona.name)}</b>.`;
-  return api.call('sendMessage', {
-    chat_id: chatId, parse_mode: 'HTML', disable_web_page_preview: true,
-    text: last ? `${intro}\n\n${formatMessage(fresh, last)}` : intro,
-  });
+  if (!last.length) return api.call('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: intro });
+  return sendBurst(api, chatId, fresh, last, `${intro}
+
+`);
 }
 
 // ---------- Запуск и настройки ----------

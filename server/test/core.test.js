@@ -200,3 +200,59 @@ test('closeness: растёт от сообщений, фактов и лайк�
   assert.equal(closeness(rec).label, 'Близкие друзья');
   assert.equal(closeness(rec).next, null);
 });
+
+// ---------- Реалистичность переписки ----------
+import { splitBubbles, scrub, limitQuestions, humanize } from '../src/core/humanize.js';
+import { currentRoutine } from '../src/core/routine.js';
+
+test('ответ делится на 1–3 коротких сообщения', () => {
+  assert.deepEqual(splitBubbles('привет!\n||\nкак ты?'), ['привет!', 'как ты?']);
+  assert.deepEqual(splitBubbles('раз||два||три||четыре'), ['раз', 'два', 'три четыре'], 'не больше трёх');
+  assert.deepEqual(splitBubbles('первый абзац\n\nвторой абзац'), ['первый абзац', 'второй абзац']);
+  const long = 'Это длинное предложение про мой день и работу. '.repeat(8).trim();
+  assert.equal(splitBubbles(long).length, 2, 'длинное полотно делится пополам по предложению');
+  assert.equal(splitBubbles('коротко и ясно').length, 1);
+  assert.deepEqual(splitBubbles('сижу за планшетом.' + String.fromCharCode(10) + 'а вечером настолки'), ['сижу за планшетом.', 'а вечером настолки'], 'перенос строки тоже разделяет');
+});
+
+test('шаблоны ассистента, markdown и лишние эмодзи убираются', () => {
+  assert.equal(scrub('Отличный вопрос! Я думаю, что да.'), 'Я думаю, что да.');
+  assert.equal(scrub('Конечно! Пойдём гулять. Надеюсь, это поможет!'), 'Пойдём гулять.');
+  assert.equal(scrub('Ну да. Если тебе нужна помощь, обращайся.'), 'Ну да.');
+  assert.equal(scrub('**Важно**: - раз'), 'Важно: - раз');
+  assert.equal(scrub('ура 🎉🎉 праздник 😀'), 'ура 🎉 праздник');
+  assert.equal(scrub('Чем ещё могу помочь?'), 'Чем ещё могу помочь?', 'если удалить нечего оставить — текст не пропадает');
+});
+
+test('третий вопрос подряд в конце ответа убирается', () => {
+  const recent = ['как ты?', 'а что вчера делал?'];
+  assert.deepEqual(limitQuestions(['понятно, у меня тоже завал. а у тебя как?'], recent), ['понятно, у меня тоже завал.']);
+  assert.deepEqual(limitQuestions(['а у тебя как?'], recent), ['а у тебя как?'], 'единственный вопрос не трогаем');
+  assert.deepEqual(limitQuestions(['ясно. а ты?'], ['ок', 'как ты?']), ['ясно. а ты?'], 'если прошлые ответы без вопросов — оставляем');
+  assert.deepEqual(limitQuestions(['ясно. а ты?'], recent, { questions: 0.8 }), ['ясно. а ты?'], 'любопытный стиль — можно');
+  assert.deepEqual(humanize('Конечно! ну бывает||а ты что думаешь?', { recentReplies: recent }), ['Ну бывает']);
+});
+
+test('распорядок дня: ночью спит, по выходным на смене, в среду вечером настолки', () => {
+  const vera = { gender: 'f', timezone: 'Europe/Moscow', occupation: 'иллюстратор-фрилансер; по субботам и воскресеньям — бариста в кофейне', habits: ['засыпает поздно', 'по средам — настолки у Лёши'] };
+  const at = (iso) => currentRoutine(vera, new Date(iso));
+  assert.equal(at('2026-12-09T01:30:00Z').asleep, true, '4:30 по Москве — спит');
+  assert.match(at('2026-12-12T09:00:00Z').activity, /смене: бариста/, 'суббота, 12:00 — смена в кофейне');
+  assert.match(at('2026-12-09T17:00:00Z').activity, /настолки/, 'среда, 20:00 — настолки');
+  assert.match(at('2026-12-08T08:00:00Z').activity, /работаешь/, 'вторник, 11:00 — работа');
+  assert.ok(!/\(/.test(at('2026-12-08T06:00:00Z').hint), 'подсказки без форм вида «(а)»');
+});
+
+test('план дня: смены в кофейне только по выходным, по средам вечером настолки', async () => {
+  const { dayPlan } = await import('../src/core/routine.js');
+  const vera = { gender: 'f', timezone: 'Europe/Moscow', occupation: 'иллюстратор-фрилансер; по субботам и воскресеньям — бариста в кофейне', habits: ['по средам — настолки у Лёши'] };
+  const wed = dayPlan(vera, new Date('2026-12-09T10:00:00Z'));
+  assert.match(wed, /^среда; днём работа: иллюстратор-фрилансер; вечером: по средам — настолки/);
+  assert.ok(!/бариста/.test(wed));
+  assert.match(dayPlan(vera, new Date('2026-12-12T10:00:00Z')), /смена: бариста/);
+});
+
+test('имена близких — с большой буквы, обычные слова не трогаем', async () => {
+  const { capitalizeNames } = await import('../src/core/humanize.js');
+  assert.equal(capitalizeNames('пиксель спит, у пикселя миска, маринад с мариной', ['Пиксель', 'Марина']), 'Пиксель спит, у Пикселя миска, маринад с Мариной');
+});

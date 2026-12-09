@@ -81,7 +81,7 @@ test('сценарий Веры: знакомство → память → пр�
 
   const skip = await post('/characters/vera/time-skip');
   assert.equal(skip.events.length, 1);
-  assert.ok(skip.opener.meta.tellEventId, 'после «прошёл день» Вера рассказывает новое событие');
+  assert.ok(skip.openers.some((m) => m.meta.tellEventId), 'после «прошёл день» Вера рассказывает новое событие');
 
   await post('/debug/simulate-failure', { on: true });
   const fail = await post('/characters/vera/chat', { text: 'Ты тут?' });
@@ -233,4 +233,11 @@ test('заголовки безопасности и запросы с чужи�
   assert.equal(r.headers.get('access-control-allow-origin'), null, 'CORS для чужих доменов закрыт');
   const evil = await fetch(base + '/auth/logout', { method: 'POST', headers: { Origin: 'https://evil.example' } });
   assert.equal(evil.status, 403);
+});
+
+test('запросы со своей страницы через прокси (Vite, nginx) проходят', async () => {
+  const own = await fetch(base + '/auth/logout', { method: 'POST', headers: { Origin: 'http://localhost:5173', 'X-Forwarded-Host': 'localhost:5173' } });
+  assert.equal(own.status, 200);
+  const same = await fetch(base + '/auth/logout', { method: 'POST', headers: { Origin: base.replace(/\/api$/, '') } });
+  assert.equal(same.status, 200);
 });

@@ -7,7 +7,10 @@ import { applyStyleFeedback, applyImplicitSignals, applyRating, FEEDBACK_RULES }
 import { advanceStories, stepsForPause } from './stories.js';
 import { buildSystemPrompt } from './prompt.js';
 import { localTime, getCharacter, g } from './persona.js';
+import { currentRoutine } from './routine.js';
 import { getNews, findNews } from '../news/news.js';
+import { getWeather } from '../news/weather.js';
+import { humanize, BUBBLE_SEP } from './humanize.js';
 
 const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const hoursSince = (iso, now = Date.now()) => (iso ? (now - new Date(iso).getTime()) / 3.6e6 : Infinity);
@@ -33,11 +36,71 @@ function updateRec(store, id, fn) {
   return store.state.characters[id];
 }
 
+/** История для модели: несколько коротких сообщений персонажа подряд склеиваются через «||» — так модель видит свой формат. */
 function historyForLLM(messages, limit = 12) {
-  return messages
-    .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.status !== 'failed')
-    .slice(-limit)
-    .map((m) => ({ role: m.role, content: m.text }));
+  const out = [];
+  for (const m of messages) {
+    if ((m.role !== 'user' && m.role !== 'assistant') || m.status === 'failed') continue;
+    const prev = out.at(-1);
+    if (prev && prev.role === m.role) prev.content += m.role === 'assistant' ? `\n${BUBBLE_SEP}\n${m.text}` : `\n${m.text}`;
+    else out.push({ role: m.role, content: m.text });
+  }
+  return out.slice(-limit);
+}
+
+/** Последние ответы персонажа целиком (несколько сообщений подряд = один ответ), от старых к новым. */
+function recentReplies(messages, n = 4) {
+  const out = [];
+  for (const m of messages) {
+    if (m.role === 'event') continue;
+    if (m.role !== 'assistant') { out.push(null); continue; }
+    if (out.at(-1)) out[out.length - 1] += ' ' + m.text; else out.push(m.text);
+  }
+  return out.filter(Boolean).slice(-n);
+}
+const openingOf = (t) => t.replace(/\[news:[a-f0-9]+\]/g, '').trim().split(/\s+/).slice(0, 3).join(' ').replace(/[,.!?…:;]+$/, '');
+
+/** Имена из анкеты: сам персонаж, питомец, друзья (первое слово — «Марина Петровна» → «Марина», «Петровна»). */
+const personNames = (p) => [p.pet?.name, ...(p.friends || []).flatMap((f) => String(f.name).split(/\s+/))].filter((n) => n && /^[А-ЯЁ]/.test(n));
+
+/** Кого из близких персонаж упоминал в двух последних ответах — чтобы не возвращаться к ним каждый раз. */
+function recentlyMentioned(p, messages) {
+  const text = recentReplies(messages, 2).join(' ').toLowerCase();
+  const who = [p.pet?.name, ...(p.friends || []).map((f) => f.name)].filter(Boolean);
+  return who.filter((n) => text.includes(n.toLowerCase().slice(0, Math.max(3, n.length - 2))));
+}
+
+/** Как пишет собеседник: длина и манера последних сообщений — чтобы персонаж отвечал в том же ритме. */
+function userStyleHint(messages) {
+  const last = messages.filter((m) => m.role === 'user').slice(-4).map((m) => m.text);
+  if (!last.length) return null;
+  const avg = last.reduce((a, t) => a + t.length, 0) / last.length;
+  const lower = last.filter((t) => /^[а-яёa-z]/.test(t)).length >= Math.ceil(last.length / 2);
+  const size = avg < 25 ? 'очень коротко' : avg < 80 ? 'коротко' : avg < 250 ? 'средними сообщениями' : 'развёрнуто, длинными сообщениями';
+  return `${size} (в среднем ~${Math.round(avg)} символов)${lower ? ', с маленькой буквы, неформально' : ''}`;
+}
+
+/** Ответ модели → 1–3 сообщения в переписке. Подробности «почему так ответил» — у последнего. */
+function burstMessages(text, { persona, rec, news, idPrefix = 'a', baseMeta = {}, fullMeta = {}, extra = {} }) {
+  const bubbles = humanize(cleanReply(text, persona), { recentReplies: recentReplies(rec.messages), style: rec.adaptation.params, names: personNames(persona) });
+  const burstId = bubbles.length > 1 ? uid('b') : null;
+  const ts = Date.now();
+  // Пометка «История из жизни» — на сообщении с самой историей (самом длинном), «Написала первой» — на первом
+  const storyIdx = bubbles.reduce((best, b, i) => (b.length > bubbles[best].length ? i : best), 0);
+  return bubbles.map((b, i) => {
+    const last = i === bubbles.length - 1;
+    const refs = extractNewsRefs(b, news);
+    return {
+      id: uid(idPrefix), role: 'assistant', text: b, ts: new Date(ts + i).toISOString(), status: 'ok', ...extra,
+      meta: {
+        ...baseMeta, ...(last ? fullMeta : {}), newsRefs: refs,
+        ...(burstId ? { burst: { id: burstId, i, n: bubbles.length } } : {}),
+        tellEventId: i === storyIdx ? baseMeta.tellEventId || null : null,
+        initiative: i === 0 ? Boolean(baseMeta.initiative) : false,
+        ...(i !== storyIdx && baseMeta.tellEventId ? { storyRef: baseMeta.tellEventId } : {}),
+      },
+    };
+  });
 }
 
 function extractNewsRefs(text, newsList) {
@@ -66,31 +129,29 @@ async function generateOpener(store, id, { hoursAway = 0, reason = 'session' } =
   const light = news.filter((n) => !/^(Власть|Политика)$/i.test(n.category || '') && !/СВО|БПЛА|атак|обстрел|мобилиз/i.test(n.title));
   const pool = light.length ? light : news;
   const featuredNews = !tellEvent && !firstMeeting && pool.length ? pool[Math.floor(Math.random() * Math.min(3, pool.length))] : null;
-  const system = buildSystemPrompt(ch, { news: featuredNews ? [featuredNews] : firstMeeting ? [] : news.slice(0, 3), tellEvent, opener: true });
+  const weather = await getWeather(p.city);
+  const system = buildSystemPrompt(ch, { news: featuredNews ? [featuredNews] : firstMeeting ? [] : news.slice(0, 3), tellEvent, opener: true, weather, recentOpenings: recentReplies(rec.messages).map(openingOf) });
   const res = await chat({
     messages: [
       { role: 'system', content: system },
       ...historyForLLM(rec.messages, 10),
       { role: 'user', content: `[служебно: собеседник открыл чат${firstMeeting ? ', это ваше ПЕРВОЕ знакомство — коротко представься и спроси, как зовут собеседника' : ''}${hoursAway > 1 && hoursAway < 1e6 ? `, не общались около ${Math.round(hoursAway)} ч` : ''}. ${g(p, 'Напиши первой', 'Напиши первым')}.]` },
     ],
-    mock: { kind: 'opener', persona: mockPersona(p), mood: moodLabel(rec.mood, p.gender), event: tellEvent, news: featuredNews, userFacts: rec.memory.user, hoursAway },
+    mock: { kind: 'opener', persona: mockPersona(p), mood: moodLabel(rec.mood, p.gender), event: tellEvent, news: featuredNews, userFacts: rec.memory.user, hoursAway, routine: currentRoutine(p), weather },
   });
-  const text = cleanReply(res.text, p);
-  const newsRefs = extractNewsRefs(text, news);
-  const r = updateRec(store, id, (s) => {
+  const newsRefs = extractNewsRefs(res.text, news);
+  let burst = [];
+  updateRec(store, id, (s) => {
     if (tellEvent) { const ev = s.memory.timeline.find((e) => e.id === tellEvent.id); if (ev) ev.told = true; }
     s.session.pendingInitiative = tellEvent ? { topic: tellEvent.topic, eventId: tellEvent.id } : newsRefs.length ? { topic: 'news', newsId: newsRefs[0].id } : { topic: 'user_life' };
-    s.messages.push({
-      id: uid('a'), role: 'assistant', text, ts: new Date().toISOString(), status: 'ok',
-      meta: {
-        initiative: true, reason, provider: res.provider, model: res.model, fallbackUsed: res.fallbackUsed, attempts: res.attempts,
-        mood: moodMeta(s, p),
-        tellEventId: tellEvent?.id || null, newsRefs, topic: s.session.pendingInitiative.topic,
-        usedFacts: s.memory.user.slice(-25).map((f) => f.text),
-      },
+    burst = burstMessages(res.text, {
+      persona: p, rec: s, news,
+      baseMeta: { initiative: true, reason, provider: res.provider, model: res.model, mood: moodMeta(s, p), tellEventId: tellEvent?.id || null, topic: s.session.pendingInitiative.topic },
+      fullMeta: { fallbackUsed: res.fallbackUsed, attempts: res.attempts, usedFacts: s.memory.user.slice(-25).map((f) => f.text), routine: currentRoutine(p).activity, weather: weather?.line || null },
     });
+    s.messages.push(...burst);
   });
-  return r.messages.at(-1);
+  return burst;
 }
 
 /** Пользователь открыл чат: учитываем паузу (жизнь продолжалась), при необходимости персонаж пишет первым. */
@@ -126,12 +187,12 @@ export function openSession(store, id) {
     const shouldOpen = r.messages.length === 0
       || (untold && !lastIsAssistant)
       || (hours >= 3 && !lastIsAssistant && Math.random() < r.adaptation.params.initiative);
-    let opener = null, error = null;
+    let openers = [], error = null;
     if (shouldOpen) {
-      try { opener = await generateOpener(store, id, { hoursAway: hours }); } catch (e) { error = e.message; }
+      try { openers = await generateOpener(store, id, { hoursAway: hours }); } catch (e) { error = e.message; }
     }
     updateRec(store, id, (s) => { s.session.lastActivityAt = new Date().toISOString(); });
-    return { opener, events, error };
+    return { opener: openers.at(-1) || null, openers, events, error };
   });
 }
 
@@ -151,10 +212,10 @@ export function skipTime(store, id) {
         meta: { events: events.map((e) => e.id), timeSkip: true },
       });
     });
-    let opener = null, error = null;
-    try { opener = await generateOpener(store, id, { hoursAway: 24, reason: 'time_skip' }); } catch (e) { error = e.message; }
+    let openers = [], error = null;
+    try { openers = await generateOpener(store, id, { hoursAway: 24, reason: 'time_skip' }); } catch (e) { error = e.message; }
     updateRec(store, id, (s) => { s.session.lastActivityAt = new Date().toISOString(); });
-    return { events, opener, error };
+    return { events, opener: openers.at(-1) || null, openers, error };
   });
 }
 
@@ -220,7 +281,14 @@ async function respond(store, id, userMsgId, { retry = false } = {}) {
   if (focusNews) news = [focusNews, ...news.filter((n) => n.id !== focusNews.id).slice(0, 2)];
 
   // 7. Промпт и генерация
-  const system = buildSystemPrompt({ ...ch, rec: s }, { news, tellEvent, userEmotionGuess: analysis.userEmotionGuess });
+  const weather = await getWeather(p.city);
+  const routine = currentRoutine(p);
+  const system = buildSystemPrompt({ ...ch, rec: s }, {
+    news, tellEvent, userEmotionGuess: analysis.userEmotionGuess, weather,
+    userStyle: userStyleHint(s.messages), recentOpenings: recentReplies(s.messages).map(openingOf),
+    greeted: history.some((m) => m.role === 'assistant'),
+    avoidMentions: recentlyMentioned(p, s.messages),
+  });
   let userContent = focusNews ? `${userMsg.text}\n[служебно: собеседник хочет обсудить новость [news:${focusNews.id}] «${focusNews.title}»]` : userMsg.text;
   if (analysis.styleFeedback.length) {
     userContent += `\n[служебно: собеседник просит изменить стиль (${analysis.styleFeedback.map((k) => FEEDBACK_RULES[k]?.label).join(', ')}). Коротко покажи, что ${g(p, 'услышала', 'услышал')}, и СРАЗУ следуй новому стилю. Характер не меняй.]`;
@@ -232,7 +300,7 @@ async function respond(store, id, userMsgId, { retry = false } = {}) {
       mock: {
         kind: 'reply', persona: mockPersona(p), userText: userMsg.text, mood: moodLabel(s.mood, p.gender), analysis, userFacts: s.memory.user, untoldEvent: tellEvent,
         news: focusNews || (analysis.asksAboutNews ? news[0] : null), style: s.adaptation.params,
-        knownFacts: s.memory.timeline.filter((e) => e.told),
+        knownFacts: s.memory.timeline.filter((e) => e.told), routine, weather,
       },
     });
   } catch (e) {
@@ -250,12 +318,11 @@ async function respond(store, id, userMsgId, { retry = false } = {}) {
   }
 
   // 8. Сохраняем ответ вместе с объяснением «почему так»
-  const text = cleanReply(res.text, p);
-  const newsRefs = extractNewsRefs(text, news);
+  const newsRefs = extractNewsRefs(res.text, news);
   // Если обсуждали конкретную новость, источник показываем всегда, даже если модель забыла метку
   if (focusNews && !newsRefs.some((n) => n.id === focusNews.id)) newsRefs.unshift(focusNews);
   const topic = tellEvent?.topic || (newsRefs.length ? 'news' : analysis.topics.find((t) => t !== 'user_life') || 'user_life');
-  let reply;
+  let burst = [];
   const r = updateRec(store, id, (st) => {
     const m = st.messages.find((x) => x.id === userMsg.id);
     m.status = 'ok'; delete m.error; delete m.attempts;
@@ -263,29 +330,26 @@ async function respond(store, id, userMsgId, { retry = false } = {}) {
     if (tellEvent) st.session.pendingInitiative = { topic: tellEvent.topic, eventId: tellEvent.id };
     else if (newsRefs.length && !focusNews) st.session.pendingInitiative = { topic: 'news', newsId: newsRefs[0].id };
     if (newsRefs.length) for (const n of newsRefs) if (!st.discussedNews.includes(n.id)) st.discussedNews.push(n.id);
-    reply = {
-      id: uid('a'), role: 'assistant', text, ts: new Date().toISOString(), status: 'ok', replyTo: userMsg.id,
-      meta: {
-        provider: res.provider, model: res.model, fallbackUsed: res.fallbackUsed, attempts: res.attempts,
-        mood: moodMeta(st, p),
+    burst = burstMessages(res.text, {
+      persona: p, rec: st, news, extra: { replyTo: userMsg.id },
+      baseMeta: { provider: res.provider, model: res.model, mood: moodMeta(st, p), topic, channel: userMsg.meta?.channel || 'web', tellEventId: tellEvent?.id || null, initiative: Boolean(tellEvent) },
+      fullMeta: {
+        fallbackUsed: res.fallbackUsed, attempts: res.attempts, routine: routine.activity, weather: weather?.line || null,
         moodChanges: changes.mood.map((c) => ({ reason: c.reason, dValence: c.dValence, dEnergy: c.dEnergy })),
         factsAdded: changes.facts.map((f) => f.text),
         usedFacts: st.memory.user.slice(-25).map((f) => f.text),
         adaptationChanges: changes.adaptation.map((c) => ({ target: c.target, before: c.before, after: c.after, reason: c.reason })),
         style: { ...st.adaptation.params },
-        tellEventId: tellEvent?.id || null,
-        initiative: Boolean(tellEvent),
-        newsRefs,
-        channel: userMsg.meta?.channel || 'web',
-        topic,
         analysisSource: analysis.source,
         emotionGuess: analysis.userEmotionGuess,
       },
-    };
-    st.messages.push(reply);
+    });
+    // Источник обсуждаемой новости показываем, даже если модель забыла метку
+    if (focusNews && !burst.some((b) => b.meta.newsRefs.some((n) => n.id === focusNews.id))) burst.at(-1).meta.newsRefs.unshift(focusNews);
+    st.messages.push(...burst);
     st.session.lastActivityAt = new Date().toISOString();
   });
-  return { reply, userMessage: r.messages.find((x) => x.id === userMsg.id) };
+  return { reply: burst.at(-1), replies: burst, userMessage: r.messages.find((x) => x.id === userMsg.id) };
 }
 
 /** 👍/👎 на сообщении персонажа. */

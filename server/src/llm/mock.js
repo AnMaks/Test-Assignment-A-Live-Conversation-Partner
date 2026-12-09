@@ -16,6 +16,13 @@ const moodOpeners = (p) => ({
 });
 
 const lc = (s) => s.charAt(0).toLowerCase() + s.slice(1);
+// Как живой человек в мессенджере: 1–3 коротких сообщения подряд (разделитель «||» понимает сервер)
+const bubbles = (parts) => {
+  const xs = parts.filter(Boolean);
+  return (xs.length > 3 ? [...xs.slice(0, 2), xs.slice(2).join(' ')] : xs).join('\n||\n');
+};
+// Распорядок описан для промпта («работаешь», «спишь») — в устах персонажа нужно от первого лица
+const firstPerson = (a) => a.replace(/спишь \(тебя разбудило уведомление\)/, 'вообще-то сплю').replace(/работаешь/, 'работаю').replace(/собираешься/, 'собираюсь');
 const q = (title) => (/^[«"]/.test(title) ? title : `«${title}»`);
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -49,23 +56,26 @@ function intro(p) {
   return `Привет! Я ${p.shortName || p.name} — ${lc(p.occupation || 'просто человек')}, живу: ${where}${pet}. Давай знакомиться: как тебя зовут?`;
 }
 
-function opener({ persona: p, mood, event, news, userFacts = [], hoursAway }) {
+function opener({ persona: p, mood, event, news, userFacts = [], hoursAway, routine, weather }) {
   const first = !Number.isFinite(hoursAway);
   const parts = first ? [intro(p)] : [pick(moodOpeners(p)[mood?.id] || moodOpeners(p).neutral)];
-  if (!first && hoursAway > 6) parts.push('Давно не болтали!');
+  if (!first && hoursAway > 6) parts[0] += ' Давно не болтали!';
+  if (!first && routine?.busy >= 0.7) parts.push(`я сейчас ${firstPerson(routine.activity).replace(/^(на смене: )/, 'на смене — ')}, так что пишу урывками`);
+  else if (!first && weather && Math.random() < 0.4) parts.push(`у нас ${weather.line}, ${/дождь|морось|снег/.test(weather.text) ? 'сижу дома и никуда не хочу' : 'хоть гулять иди'}`);
   if (event) parts.push(`Новость из моей жизни: ${shortStory(event, p)}`);
-  else if (news && !first) parts.push(`${G(p, 'Видела', 'Видел')} новость: ${q(news.title)} [news:${news.id}]. Ты слышал(а)? Я сам${G(p, 'а', '')} толком не знаю подробностей, только заголовок.`);
+  else if (news && !first) parts.push(`${G(p, 'Видела', 'Видел')} новость: ${q(news.title)} [news:${news.id}]. Попадалось тебе? Я толком не знаю подробностей, только заголовок.`);
   if (userFacts.length && (!event || Math.random() < 0.5)) {
     const f = userFacts[Math.floor(Math.random() * userFacts.length)];
-    parts.push(pick([`Кстати, я помню: ${lc(f.text)}. Как с этим дела?`, `Слушай, ты же говорил(а): «${lc(f.text)}» — что-нибудь новое?`]));
+    parts.push(pick([`Кстати, я помню: ${lc(f.text)}. Как с этим дела?`, `Слушай, помню про «${lc(f.text)}» — есть что-нибудь новое?`]));
   }
-  return parts.join(' ');
+  return bubbles(parts);
 }
 
-function reply({ persona: p, userText = '', mood, analysis = {}, userFacts = [], untoldEvent, news, style = {}, knownFacts = [] }) {
+function reply({ persona: p, userText = '', mood, analysis = {}, userFacts = [], untoldEvent, news, style = {}, knownFacts = [], routine }) {
   const t = userText.toLowerCase();
   const out = [];
-  const short = (style.verbosity ?? 0.5) < 0.35;
+  // Короткая реплика собеседника или занятость персонажа — короткий ответ
+  const short = (style.verbosity ?? 0.5) < 0.35 || userText.trim().length < 12 || (routine?.busy ?? 0) >= 0.75;
 
   if (analysis.styleFeedback?.length) out.push(`${G(p, 'Поняла', 'Понял')}, учту. Но характер свой не переделаю, сразу говорю 🙂`);
   if (analysis.newFacts?.length) {
@@ -97,18 +107,25 @@ function reply({ persona: p, userText = '', mood, analysis = {}, userFacts = [],
       'Хм, не знаю точно. Не хочу придумывать — могу только поделиться своим мнением.',
       `Хороший вопрос. Честно — не ${G(p, 'уверена', 'уверен')}, но мне кажется, тут всё зависит от деталей.`,
     ]));
+  } else if (routine && /(что|чем) (ты )?(сейчас |вечером |завтра |сегодня )?(делаешь|занят|занята|занимаешься)|ты где|чем заним/.test(t)) {
+    out.push(`да вот: ${firstPerson(routine.activity)}`);
+    if (routine.busy >= 0.6) out.push('так что отвечаю урывками, не обижайся');
+  } else if (/^(ага|угу|да|ну да|ок|окей|понятно|ясно|ладно|хм+|ахах+|хах+)[.!)]*$/i.test(t.trim())) {
+    out.push(pick(['ну вот', 'ага 🙂', 'вот-вот', 'ахах, да']));
   } else if (!out.length) {
     out.push(pick([
-      'Понимаю. Расскажи подробнее?',
-      `Интересно. Я, кстати, тут не совсем ${G(p, 'согласна', 'согласен')} — мне кажется, всё не так однозначно.`,
-      'Ага, слышу тебя.',
+      'хм, а почему так?',
+      `Я, кстати, тут не совсем ${G(p, 'согласна', 'согласен')} — мне кажется, всё не так однозначно.`,
+      'да, понимаю тебя',
+      'вот это поворот. и что дальше?',
     ]));
   }
+  if (routine?.asleep && !out.some((x) => /сплю|спать/.test(x))) out.unshift(`ммм, я уже почти ${G(p, 'спала', 'спал')} 😴`);
 
   if (!short && untoldEvent && !out.some((s) => s.includes(shortStory(untoldEvent, p).slice(0, 20))) && (style.initiative ?? 0.6) > 0.5) {
     out.push('А у меня, кстати, новость: ' + shortStory(untoldEvent, p));
   }
   if ((style.questions ?? 0.5) > 0.55 && !out.some((s) => s.endsWith('?'))) out.push('А у тебя как день прошёл?');
-  if (mood?.id === 'tired' && !short) out.push(`(Извини, если туплю — ${G(p, 'устала', 'устал')}.)`);
-  return short ? out.slice(0, 2).join(' ') : out.join(' ');
+  if (mood?.id === 'tired' && !short) out.push(`извини, если туплю — ${G(p, 'устала', 'устал')}`);
+  return bubbles(short ? out.slice(0, 2) : out);
 }

@@ -59,7 +59,10 @@ app.use('/api', (req, res, next) => {
   if (!origin) return next();
   let host;
   try { host = new URL(origin).host; } catch { host = null; }
-  if (host && (host === req.headers.host || ORIGINS.includes(origin))) return next();
+  // За прокси (Vite в разработке, nginx в продакшне) настоящий адрес сайта — в X-Forwarded-Host.
+  // Подделать его с чужого сайта браузер не даст: такой заголовок требует CORS-разрешения, а его нет.
+  const own = [req.headers.host, ...String(req.headers['x-forwarded-host'] || '').split(',').map((x) => x.trim())].filter(Boolean);
+  if (host && (own.includes(host) || ORIGINS.includes(origin))) return next();
   res.status(403).json({ error: 'Запрос с чужого сайта отклонён' });
 });
 app.use(express.json({ limit: '3mb' }));

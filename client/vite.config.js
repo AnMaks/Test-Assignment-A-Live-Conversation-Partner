@@ -11,6 +11,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    proxy: { '/api': 'http://localhost:3001' },
+    // xfwd: сервер видит настоящий адрес сайта (X-Forwarded-Host) и пропускает запросы со своей страницы
+    proxy: { '/api': { target: 'http://localhost:3001', xfwd: true } },
   },
 });

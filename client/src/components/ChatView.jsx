@@ -13,6 +13,8 @@ const dayLabel = (iso) => {
   return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
 };
 const g = (p, f, m) => (p.gender === 'm' ? m : f);
+/** Пауза «печатает…» перед следующим сообщением серии (та же формула, что у Telegram-бота на сервере). */
+const typingDelay = (text) => Math.round(Math.min(3200, Math.max(700, 450 + String(text).length * 28)));
 
 /** Текст сообщения: метки [news:id] превращаются в ссылки на источник. */
 function MessageText({ text, newsRefs = [] }) {
@@ -39,11 +41,13 @@ function NewsPreview({ n }) {
 }
 
 function Why({ meta, timeline, persona }) {
-  const ev = meta.tellEventId ? timeline.find((e) => e.id === meta.tellEventId) : null;
+  const evId = meta.tellEventId || meta.storyRef;
+  const ev = evId ? timeline.find((e) => e.id === evId) : null;
   return (
     <div className="why">
       <div><b>Настроение:</b> {meta.mood?.emoji} {meta.mood?.label} (радость {meta.mood?.valence}, энергия {meta.mood?.energy})</div>
       {meta.moodChanges?.length > 0 && <div><b>Что изменило настроение:</b> {meta.moodChanges.map((c) => `${c.reason} (${sign(c.dValence)})`).join('; ')}</div>}
+      {meta.routine && <div><b>{g(persona, 'Была занята', 'Был занят')}:</b> {meta.routine}{meta.weather ? ` · за окном ${meta.weather}` : ''}</div>}
       {meta.factsAdded?.length > 0 && <div><b>{g(persona, 'Запомнила', 'Запомнил')} о тебе:</b> {meta.factsAdded.join('; ')}</div>}
       {meta.usedFacts?.length > 0 && <div><b>{g(persona, 'Учитывала', 'Учитывал')} факты:</b> {meta.usedFacts.join('; ')}</div>}
       {meta.emotionGuess && <div><b>Гипотеза о твоём состоянии:</b> {meta.emotionGuess} (не утверждение)</div>}
@@ -138,11 +142,30 @@ export default function ChatView({ ch, meta, pending, onSend, onRate, onRetry, o
   // Анимируем появление только новых сообщений, а не всей истории при открытии
   const initialIds = useRef(null);
   if (initialIds.current === null) initialIds.current = new Set(messages.map((m) => m.id));
+  // Ответ из нескольких сообщений показываем по очереди: перед каждым следующим — «печатает…»,
+  // пауза зависит от длины, как у живого человека
+  const revealAt = useRef(new Map());
+  const [, setTick] = useState(0);
+  const now = Date.now();
+  let prevAt = now;
+  for (const m of messages) {
+    if (initialIds.current.has(m.id) || m.role !== 'assistant') { prevAt = now; continue; }
+    if (!revealAt.current.has(m.id)) revealAt.current.set(m.id, m.meta?.burst?.i > 0 ? Math.max(prevAt, now) + typingDelay(m.text) : now);
+    prevAt = revealAt.current.get(m.id);
+  }
+  const hiddenIds = new Set(messages.filter((m) => (revealAt.current.get(m.id) || 0) > now).map((m) => m.id));
+  const shown = hiddenIds.size ? messages.filter((m) => !hiddenIds.has(m.id)) : messages;
+  useEffect(() => {
+    if (!hiddenIds.size) return;
+    const next = Math.min(...[...hiddenIds].map((id) => revealAt.current.get(id)));
+    const t = setTimeout(() => setTick((x) => x + 1), Math.max(30, next - Date.now()));
+    return () => clearTimeout(t);
+  });
   const firstScroll = useRef(true);
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: firstScroll.current ? 'auto' : 'smooth', block: 'end' });
     firstScroll.current = false;
-  }, [messages.length, pending]);
+  }, [shown.length, pending, hiddenIds.size]);
   useEffect(() => { if (newsDraft) { setText(newsDraft.text); inputRef.current?.focus(); } }, [newsDraft]);
   useEffect(() => {
     // Авто-высота поля ввода, как в Telegram
@@ -169,19 +192,20 @@ export default function ChatView({ ch, meta, pending, onSend, onRate, onRetry, o
   // Как у pi.ai («войдите, чтобы сохранить историю»): гостю, который уже разговорился, мягко предлагаем сохранить переписку
   const showNudge = guest && !nudgeHidden && userMsgs >= 3;
   const hideNudge = () => { sessionStorage.setItem('nudge-hidden', '1'); setNudgeHidden(true); };
-  const quick = !text.trim() && !pending && messages.length > 0 ? suggestions(ch) : [];
+  const quick = !text.trim() && !pending && !hiddenIds.size && messages.length > 0 ? suggestions(ch) : [];
 
-  const status = pending === 'reply' || pending === 'open' ? 'печатает…' : pending === 'skip' ? 'проходит день…' : `в сети · ${ch.mood.emoji} ${ch.mood.label}`;
-  const typingNow = pending === 'reply' || pending === 'open' || pending === 'skip';
+  const typingMore = hiddenIds.size > 0;
+  const status = pending === 'reply' || pending === 'open' || typingMore ? 'печатает…' : pending === 'skip' ? 'проходит день…' : `в сети · ${ch.mood.emoji} ${ch.mood.label}`;
+  const typingNow = pending === 'reply' || pending === 'open' || pending === 'skip' || typingMore;
 
   // Разделители дат и группировка подряд идущих сообщений (хвостик только у последнего)
   const rows = [];
   let lastDay = null;
-  const lastInId = [...messages].reverse().find((m) => m.role === 'assistant')?.id;
-  messages.forEach((m, i) => {
+  const lastInId = [...shown].reverse().find((m) => m.role === 'assistant')?.id;
+  shown.forEach((m, i) => {
     const day = new Date(m.ts).toDateString();
     if (day !== lastDay) { rows.push(<div key={'d' + m.id} className="date-sep"><span>{dayLabel(m.ts)}</span></div>); lastDay = day; }
-    const next = messages[i + 1];
+    const next = shown[i + 1];
     const groupEnd = !next || next.role !== m.role || new Date(next.ts).toDateString() !== day || m.status === 'failed';
     rows.push(<Message key={m.id} m={m} persona={persona} timeline={ch.memory.timeline} isNew={!initialIds.current.has(m.id)} groupEnd={groupEnd} lastIn={m.id === lastInId} onRate={onRate} onRetry={onRetry} busy={!!pending} />);
   });
