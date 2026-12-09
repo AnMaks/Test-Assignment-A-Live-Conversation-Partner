@@ -230,6 +230,16 @@ export async function listModels(id, draft = {}) {
  * @param {{messages: Array, json?: boolean, temperature?: number, maxTokens?: number, purpose?: string, mock?: object}} req
  *   mock — контекст для офлайн-ответа (kind: 'reply' | 'analysis' | 'opener', ...)
  */
+// Суточный потолок обращений к платным/лимитированным API на весь сервер (LLM_DAILY_LIMIT).
+// Когда он исчерпан, ответы идут из офлайн-режима, а не тратят ключ дальше.
+const budget = { day: '', used: 0 };
+export function llmBudget() {
+  const limit = Number(process.env.LLM_DAILY_LIMIT) || 3000;
+  const day = new Date().toISOString().slice(0, 10);
+  if (budget.day !== day) Object.assign(budget, { day, used: 0 });
+  return { limit, used: budget.used, left: Math.max(0, limit - budget.used) };
+}
+
 export async function chat(req) {
   const attempts = [];
   if (runtime.simulateFailure) {
@@ -244,6 +254,8 @@ export async function chat(req) {
         return { text, provider: 'mock', model: 'offline-templates', attempts, fallbackUsed: attempts.some((a) => !a.skipped) };
       }
       if (!providerConfig(id).configured) { attempts.push({ provider: id, error: 'не настроен', skipped: true }); continue; }
+      if (llmBudget().left <= 0) { attempts.push({ provider: id, error: 'исчерпан суточный лимит запросов к AI', skipped: true }); continue; }
+      budget.used++;
       const r = await callProvider(id, { temperature: 0.85, maxTokens: 600, ...llmReq });
       return { ...r, provider: id, attempts, fallbackUsed: attempts.some((a) => !a.skipped) };
     } catch (e) {

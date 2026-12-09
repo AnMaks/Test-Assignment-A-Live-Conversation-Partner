@@ -15,6 +15,7 @@ export default function AccountModal({ me, setMe, onClose, onLogout, onResetAll,
   const [busy, setBusy] = useState(null);
   const [token, setToken] = useState('');
   const [pw, setPw] = useState({ old: '', next: '' });
+  const [code, setCode] = useState('');
 
   // Пока открыт код привязки — проверяем, не привязался ли уже Telegram
   useEffect(() => {
@@ -108,10 +109,20 @@ export default function AccountModal({ me, setMe, onClose, onLogout, onResetAll,
             <summary className="link">Сменить пароль</summary>
             <form className="row-btns" onSubmit={changePw}>
               <input type="password" placeholder="Текущий пароль" value={pw.old} onChange={(e) => setPw({ ...pw, old: e.target.value })} autoComplete="current-password" required />
-              <input type="password" placeholder="Новый (от 6 символов)" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" minLength={6} required />
+              <input type="password" placeholder="Новый (от 8 символов)" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" minLength={8} required />
               <button className="btn" disabled={busy === 'pw'}>Сменить</button>
             </form>
           </details>
+
+          {me.needsAdmin && !user.admin && (
+            <details>
+              <summary className="link">Стать администратором сайта</summary>
+              <form className="row-btns" onSubmit={(e) => { e.preventDefault(); run('admin', async () => { setMe(await api.claimAdmin(code)); setCode(''); toast('Теперь вы администратор: можно подключить AI и бота'); }); }}>
+                <input className="grow" placeholder="Код из консоли сервера" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" spellCheck={false} required />
+                <button className="btn" disabled={busy === 'admin'}>Подтвердить</button>
+              </form>
+            </details>
+          )}
 
           <div className="row-btns">
             {user.admin && <button className="btn" onClick={onSettings}><KeyRound size={16} /> Настройки AI</button>}

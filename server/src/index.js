@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
@@ -15,13 +16,52 @@ import { providerStatus, publicSettings, updateSettings, testProvider, listModel
 import { getNews, feedsFor } from './news/news.js';
 import * as accounts from './auth/accounts.js';
 import { guestStore, takeGuest, guestHasMessages } from './auth/guests.js';
+import { loginLimiter, registerLimiter, setupCodeLimiter, aiLimiter } from './auth/limits.js';
 import { telegramStatus, startBot, setBotToken } from './telegram/bot.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const app = express();
 const UPLOADS = process.env.UPLOADS_DIR || path.join(DATA_DIR, 'uploads');
 
-app.use(cors());
+// За обратным прокси (nginx, Render, Fly…) укажите TRUST_PROXY=1, чтобы лимиты видели настоящий IP
+if (process.env.TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(process.env.TRUST_PROXY) ? Number(process.env.TRUST_PROXY) : process.env.TRUST_PROXY);
+app.disable('x-powered-by');
+
+// Заголовки безопасности: CSP (скрипты и запросы — только со своего сайта), nosniff, Referrer-Policy, HSTS
+app.use(helmet({
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      'default-src': ["'self'"],
+      'script-src': ["'self'"],
+      'style-src': ["'self'", "'unsafe-inline'"], // React задаёт часть стилей атрибутом style
+      'img-src': ["'self'", 'data:', 'blob:'],
+      'connect-src': ["'self'"],
+      'font-src': ["'self'", 'data:'],
+      'object-src': ["'none'"],
+      'frame-ancestors': ["'none'"],
+      'form-action': ["'self'"],
+      'upgrade-insecure-requests': null, // локально сайт работает по http
+    },
+  },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  crossOriginEmbedderPolicy: false,
+}));
+
+// Клиент и API живут на одном адресе (в разработке Vite проксирует /api), поэтому CORS по умолчанию
+// выключен. Если клиент на другом домене — перечислите его в CORS_ORIGIN через запятую.
+const ORIGINS = String(process.env.CORS_ORIGIN || '').split(',').map((x) => x.trim().replace(/\/+$/, '')).filter(Boolean);
+if (ORIGINS.length) app.use('/api', cors({ origin: ORIGINS, credentials: true }));
+// Изменяющие запросы с чужих сайтов отклоняем (дополнительно к SameSite=Lax у cookie)
+app.use('/api', (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const origin = req.headers.origin;
+  if (!origin) return next();
+  let host;
+  try { host = new URL(origin).host; } catch { host = null; }
+  if (host && (host === req.headers.host || ORIGINS.includes(origin))) return next();
+  res.status(403).json({ error: 'Запрос с чужого сайта отклонён' });
+});
 app.use(express.json({ limit: '3mb' }));
 
 const err = (status, message) => Object.assign(new Error(message), { status });
@@ -76,9 +116,9 @@ function setSession(req, res, token) {
   addCookie(res, `${GUEST}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`); // гость больше не нужен
 }
 const clearSession = (res) => addCookie(res, `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
-const me = (u) => ({ user: accounts.publicUser(u), telegram: telegramStatus({ admin: Boolean(u?.admin) }) });
+const me = (u) => ({ user: accounts.publicUser(u), telegram: telegramStatus({ admin: accounts.isAdmin(u) }), needsAdmin: accounts.needsAdmin() });
 
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', registerLimiter, (req, res) => {
   try {
     const u = accounts.register(req.body || {});
     // Переписка, начатая гостем, переезжает в новый аккаунт
@@ -88,7 +128,7 @@ app.post('/api/auth/register', (req, res) => {
     res.json({ ...me(u), movedChats: moved });
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', loginLimiter, (req, res) => {
   try {
     const u = accounts.login(req.body || {});
     takeGuest(getCookie(req, GUEST)); // в существующий аккаунт гостевой черновик не вливаем
@@ -96,7 +136,7 @@ app.post('/api/auth/login', (req, res) => {
     res.json(me(u));
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
-app.get('/api/auth/status', (req, res) => res.json({ hasUsers: accounts.hasUsers(), telegram: telegramStatus() }));
+app.get('/api/auth/status', (req, res) => res.json({ hasUsers: accounts.hasUsers(), needsAdmin: accounts.needsAdmin(), telegram: telegramStatus() }));
 app.post('/api/auth/logout', (req, res) => { accounts.destroySession(getCookie(req, COOKIE)); clearSession(res); res.json({ ok: true }); });
 
 // Фото и проверка здоровья доступны всем. Остальное — своему аккаунту, а без аккаунта —
@@ -113,15 +153,21 @@ app.use('/api', (req, res, next) => {
   const g = guestStore(getCookie(req, GUEST));
   if (g.id !== getCookie(req, GUEST)) addCookie(res, `${GUEST}=${g.id}; HttpOnly; SameSite=Lax; Path=/${secureFlag(req)}`); // без Max-Age: до закрытия браузера
   req.guest = true;
+  req.guestId = g.id;
+  req.guestLost = g.lost; // cookie была, но гость уже забыт (прошло больше 6 часов)
   req.store = g.store;
   next();
 });
-const adminOnly = (req, res, next) => (req.user?.admin ? next() : res.status(req.user ? 403 : 401).json({ error: req.user ? 'Это может менять только администратор (первый зарегистрированный аккаунт)' : 'Нужно войти в аккаунт', auth: !req.user }));
+const adminOnly = (req, res, next) => (accounts.isAdmin(req.user) ? next() : res.status(req.user ? 403 : 401).json({ error: req.user ? 'Это может менять только администратор сайта' : 'Нужно войти в аккаунт', auth: !req.user }));
 const accountOnly = (req, res, next) => (req.user ? next() : res.status(401).json({ error: 'Это доступно только с аккаунтом: войдите или зарегистрируйтесь', auth: true }));
-app.use(['/api/auth/me', '/api/auth/password', '/api/telegram'], accountOnly);
+app.use(['/api/auth/me', '/api/auth/password', '/api/auth/claim-admin', '/api/telegram'], accountOnly);
 app.post('/api/uploads', accountOnly);
 
 app.get('/api/auth/me', (req, res) => res.json(me(req.user)));
+// Стать администратором по одноразовому коду из консоли сервера (пока администратора нет)
+app.post('/api/auth/claim-admin', setupCodeLimiter, (req, res) => {
+  try { res.json(me(accounts.claimAdmin(req.user.id, req.body?.code))); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+});
 app.put('/api/auth/me', (req, res) => {
   try { res.json(me(accounts.updateProfile(req.user.id, req.body || {}))); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
@@ -165,23 +211,23 @@ const wrap = (fn) => async (req, res) => {
 };
 
 // ---------- Персонажи и чат ----------
-app.get('/api/bootstrap', wrap(async (req) => ({ id: req.store.state.activeId in req.store.state.characters ? req.store.state.activeId : 'vera', meta: meta(), ...me(req.user) })));
+app.get('/api/bootstrap', wrap(async (req) => ({ id: req.store.state.activeId in req.store.state.characters ? req.store.state.activeId : 'vera', meta: meta(), ...me(req.user), guestLost: Boolean(req.guestLost) })));
 app.get('/api/characters/:id/state', wrap(async (req) => { requireCharacter(req.store, req.params.id); return {}; }));
 
-app.post('/api/characters/:id/open', wrap(async (req) => {
+app.post('/api/characters/:id/open', aiLimiter(), wrap(async (req) => {
   requireCharacter(req.store, req.params.id);
   req.store.update((s) => { s.activeId = req.params.id; });
   return openSession(req.store, req.params.id);
 }));
-app.post('/api/characters/:id/time-skip', wrap(async (req) => skipTime(req.store, req.params.id)));
+app.post('/api/characters/:id/time-skip', aiLimiter(), wrap(async (req) => skipTime(req.store, req.params.id)));
 
-app.post('/api/characters/:id/chat', wrap(async (req) => {
+app.post('/api/characters/:id/chat', aiLimiter(), wrap(async (req) => {
   const text = String(req.body?.text || '').trim();
   if (!text) throw err(400, 'Пустое сообщение');
   if (text.length > 2000) throw err(400, 'Сообщение слишком длинное (макс. 2000 символов)');
   return sendMessage(req.store, req.params.id, { text, newsId: req.body?.newsId || null });
 }));
-app.post('/api/characters/:id/chat/retry', wrap(async (req) => retryMessage(req.store, req.params.id, req.body?.messageId)));
+app.post('/api/characters/:id/chat/retry', aiLimiter(), wrap(async (req) => retryMessage(req.store, req.params.id, req.body?.messageId)));
 app.post('/api/characters/:id/feedback', wrap(async (req) => rateMessage(req.store, req.params.id, { messageId: req.body?.messageId, rating: Math.sign(Number(req.body?.rating) || 0) })));
 app.post('/api/characters/:id/style', wrap(async (req) => styleFeedback(req.store, req.params.id, req.body?.kind)));
 
@@ -200,8 +246,8 @@ app.get('/api/characters/:id/news', async (req, res) => {
 });
 
 // Создание своего персонажа (сюжеты придумывает AI, без него — шаблон)
-app.post('/api/characters', wrap(async (req) => serialized(() => createCharacter(req.store, req.body || {}))));
-app.put('/api/characters/:id', wrap(async (req) => serialized(() => updateCharacter(req.store, req.params.id, req.body || {}, { regenerateArcs: Boolean(req.body?.regenerateArcs) }))));
+app.post('/api/characters', aiLimiter({ heavy: true }), wrap(async (req) => serialized(() => createCharacter(req.store, req.body || {}))));
+app.put('/api/characters/:id', aiLimiter(), wrap(async (req) => serialized(() => updateCharacter(req.store, req.params.id, req.body || {}, { regenerateArcs: Boolean(req.body?.regenerateArcs) }))));
 app.delete('/api/characters/:id', async (req, res) => {
   try {
     await serialized(async () => deleteCharacter(req.store, req.params.id));
@@ -209,7 +255,7 @@ app.delete('/api/characters/:id', async (req, res) => {
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 // Черновик персонажа по описанию (нужна настоящая модель)
-app.post('/api/characters/generate', async (req, res) => {
+app.post('/api/characters/generate', aiLimiter({ heavy: true }), async (req, res) => {
   try { res.json(await generatePersona(req.body?.description)); } catch (e) {
     res.status(e.status || 502).json({ error: e.message, attempts: e.attempts });
   }
@@ -220,7 +266,7 @@ app.use('/api/avatars', express.static(path.join(DATA_DIR, 'avatars'), { maxAge:
 app.use('/api/uploads', express.static(UPLOADS, { maxAge: '1d', index: false }));
 app.get('/api/avatars/gallery', (req, res) => {
   const dir = path.join(DATA_DIR, 'avatars', 'gallery');
-  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /\.(jpe?g|png|webp)$/i.test(f)).sort() : [];
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /\.(jpe?g|png|webp)$/i.test(f) && !/-\d+\.webp$/i.test(f)).sort() : [];
   res.json({ items: files.map((f) => '/api/avatars/gallery/' + f) });
 });
 app.post('/api/uploads', (req, res) => {
@@ -268,6 +314,8 @@ const PORT = Number(process.env.SERVER_PORT) || 3001;
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   app.listen(PORT, () => {
     console.log(`Сервер «Живого собеседника»: http://localhost:${PORT}`);
+    const code = accounts.adminSetupCode();
+    if (code) console.log(`\n  Администратора пока нет. Код настройки: ${code}\n  Введите его при регистрации (или в «Аккаунте»), чтобы управлять AI-ключами и ботом.\n  Чтобы назначить администратора заранее, укажите ADMIN_LOGIN=ваш_логин в .env\n`);
     console.log('Провайдеры LLM:', providerStatus().map((p) => `${p.id}${p.configured ? '' : ' (нет ключа)'}`).join(' → '));
     getNews().then((n) => console.log(`Новости: ${n.items.length} шт.${n.offline ? ' (офлайн-примеры)' : ''}`));
     startBot().then((t) => console.log(t.running ? `Telegram-бот: @${t.username}` : t.configured ? `Telegram-бот не запущен: ${t.error}` : 'Telegram-бот: токен не задан'));

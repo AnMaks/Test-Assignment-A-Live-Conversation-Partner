@@ -11,6 +11,7 @@ import { moodLabel } from '../core/mood.js';
 import { openSession, skipTime, sendMessage, retryMessage } from '../core/conversation.js';
 import { characterSummary } from '../core/characters.js';
 import { getNews } from '../news/news.js';
+import { telegramAllowed } from '../auth/limits.js';
 
 const API_BASE = () => process.env.TELEGRAM_API_BASE || 'https://api.telegram.org';
 
@@ -143,6 +144,7 @@ export async function handleUpdate(update, api) {
     default:
       if (command) return send('Не знаю такой команды. /help — список команд.');
       if (text.length > 2000) return send('Слишком длинное сообщение (максимум 2000 символов).');
+      if (!telegramAllowed(user.id)) return send('Слишком много сообщений за час. Передохните немного и напишите снова.');
       return reply(api, chatId, store, ch.id, () => sendMessage(store, ch.id, { text, channel: 'telegram' }));
   }
 }

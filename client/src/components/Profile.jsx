@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { ChevronLeft, X, Info, Briefcase, MapPin, Sparkles, Target, Brain, FastForward, MessageCircle, ExternalLink, RefreshCw, Pencil, Trash2, RotateCcw, Eraser } from 'lucide-react';
 import Avatar from './Avatar.jsx';
+import { photoProps } from '../photo.js';
 
 const SOURCE = { conversation: 'разговор', life_event: 'событие жизни', time: 'время', time_of_day: 'время суток' };
 const MOOD_RU = {
@@ -271,7 +272,7 @@ export default function Profile({ ch, meta, tab, setTab, onClose, onReset, onSki
       <div className="profile-body">
         {p.photo ? (
           <div className="profile-cover" onClick={() => setZoom(true)} title="Открыть фото">
-            <img src={p.photo} alt={p.name} />
+            <img {...photoProps(p.photo, '(max-width: 760px) 100vw, 400px')} alt={p.name} />
             <span className="cover-shade" />
             <div className="cover-text">
               <span className="cover-badge">{ch.builtin ? 'готовый персонаж' : 'ваш персонаж'}</span>

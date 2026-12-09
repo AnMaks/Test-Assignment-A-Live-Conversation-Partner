@@ -1,3 +1,4 @@
+import { photoProps } from '../photo.js';
 // Аватар как в Telegram: круглое фото, а если фото нет — цветной круг с инициалами.
 // Опционально — эмодзи настроения в уголке.
 const COLORS = ['#e17076', '#7bc862', '#65aadd', '#a695e7', '#ee7aae', '#6ec9cb', '#faa774'];
@@ -14,7 +15,7 @@ export default function Avatar({ name, photo, size = 48, mood, online = false, o
       title={name}
     >
       {photo
-        ? <img src={photo} alt={name} loading="lazy" draggable="false" />
+        ? <img {...photoProps(photo, `${size}px`)} alt={name} loading="lazy" decoding="async" draggable="false" />
         : <span className="avatar-initials" style={{ background: colorFor(name) }}>{initials(name)}</span>}
       {mood && <span className="avatar-mood" style={{ fontSize: Math.max(12, size * 0.3) }} title={mood.label}>{mood.emoji}</span>}
       {online && !mood && <span className="avatar-online" />}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Heart, Plus, MessageCircle, MapPin, Sparkles, Search, ArrowRight, Brain, BookOpen, Newspaper, SlidersHorizontal, ShieldCheck, Lock, Eraser, Bot, HelpCircle, FilterX, ChevronLeft, ChevronRight } from 'lucide-react';
 import Avatar from './Avatar.jsx';
+import { photoProps } from '../photo.js';
 import { Faq } from './Help.jsx';
 import Footer from './Footer.jsx';
 
@@ -85,7 +86,7 @@ function Hero({ characters, onOpen, onCreate }) {
           <p>{cur.text}</p>
           <button className="btn grad" onClick={cur.act}>{cur.cta} <ArrowRight size={17} /></button>
         </div>
-        {cur.photo ? <img className="hero-photo" src={cur.photo} alt={cur.name} /> : <div className="hero-photo hero-plus"><Plus size={96} strokeWidth={1.4} /></div>}
+        {cur.photo ? <img className="hero-photo" {...photoProps(cur.photo, '(max-width: 760px) 45vw, 380px')} alt={cur.name} loading="lazy" decoding="async" /> : <div className="hero-photo hero-plus"><Plus size={96} strokeWidth={1.4} /></div>}
       </div>
       {slides.length > 1 && (
         <div className="hero-nav">
@@ -161,7 +162,7 @@ function HowItWorks({ characters, onOpen }) {
 /** «Ваши данные» (как «Privacy by default» у Kindroid): коротко и честно, что где хранится. */
 function Trust({ guest }) {
   const items = [
-    [Lock, guest ? 'Сейчас вы гость: переписка живёт только в памяти сервера и исчезнет, когда вы закроете браузер.' : 'Переписка хранится только на этом сервере, в вашем аккаунте. Пароль — в виде хэша.'],
+    [Lock, guest ? 'Сейчас вы гость: переписка хранится на сервере 6 часов с последнего сообщения и пропадёт, если закрыть браузер. С аккаунтом — сохраняется.' : 'Переписка хранится только на этом сервере, в вашем аккаунте. Пароль — в виде хэша.'],
     [Eraser, 'Память, настроение, истории и весь чат можно сбросить в профиле персонажа в любой момент.'],
     [Bot, 'Персонажи — это AI: истории из их жизни — вымысел и помечены в чате, а новости — настоящие, с источником.'],
   ];
@@ -191,7 +192,7 @@ function Intro({ characters, onOpen }) {
         <span className="small muted">Без регистрации. Аккаунт понадобится, только чтобы сохранить разговор.</span>
       </div>
       <button className="intro-meet" onClick={start} aria-label={`Написать: ${c.name}`}>
-        {c.photo ? <img src={c.photo} alt="" /> : <Avatar name={c.name} size={120} />}
+        {c.photo ? <img {...photoProps(c.photo, '(max-width: 760px) 96px, 300px')} alt="" fetchPriority="high" /> : <Avatar name={c.name} size={120} />}
         <span className="intro-meet-text">
           <span className="small">Знакомьтесь</span>
           <b>{c.shortName}, {c.age}</b>
@@ -207,7 +208,7 @@ function Card({ c, fav, onFav, onOpen }) {
   return (
     <article className="card" onClick={() => onOpen(c.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onOpen(c.id)}>
       <div className="card-photo">
-        {c.photo ? <img src={c.photo} alt={c.name} loading="lazy" /> : <Avatar name={c.name} size={120} />}
+        {c.photo ? <img {...photoProps(c.photo, '(max-width: 760px) 50vw, 240px')} alt={c.name} loading="lazy" decoding="async" /> : <Avatar name={c.name} size={120} />}
         <span className="card-shade" />
         <span className="card-mood" title="настроение сейчас">{c.mood.emoji} {c.mood.label}</span>
         <button className={`card-fav ${fav ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); onFav(c.id); }} aria-label={fav ? 'Убрать из избранного' : 'В избранное'} title={fav ? 'Убрать из избранного' : 'В избранное'}><Heart size={18} fill={fav ? 'currentColor' : 'none'} /></button>

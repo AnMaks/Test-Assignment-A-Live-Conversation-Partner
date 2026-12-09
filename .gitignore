@@ -12,3 +12,6 @@ server/data/uploads/
 server/data/accounts.json
 server/data/accounts.json.tmp
 server/data/users/
+server/data/app.db
+server/data/app.db-*
+server/data/accounts.json.migrated

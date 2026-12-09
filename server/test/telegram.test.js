@@ -8,6 +8,7 @@ import path from 'node:path';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vera-tg-'));
 process.env.ACCOUNTS_FILE = path.join(tmp, 'accounts.json');
+process.env.DB_FILE = path.join(tmp, 'app.db');
 process.env.USERS_DIR = path.join(tmp, 'users');
 process.env.STATE_FILE = path.join(tmp, 'legacy.json');
 process.env.SETTINGS_FILE = path.join(tmp, 'settings.json');
@@ -30,7 +31,7 @@ test('бот: без привязки просит привязать аккау
   await handleUpdate(msg('привет'), api);
   assert.match(api.sent()[0].text, /привяжите аккаунт/);
 
-  const u = accounts.register({ login: 'andrey', password: 'secret1' });
+  const u = accounts.register({ login: 'andrey', password: 'secret-pass1' });
   const { code } = accounts.createLinkCode(u.id);
   await handleUpdate(msg('/start неверныйкод'), api);
   assert.match(api.sent().at(-1).text, /не подошёл/);

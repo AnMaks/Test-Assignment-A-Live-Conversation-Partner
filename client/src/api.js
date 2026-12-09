@@ -22,6 +22,7 @@ export const api = {
   register: (data) => request('/auth/register', { method: 'POST', body: data }),
   login: (data) => request('/auth/login', { method: 'POST', body: data }),
   logout: () => request('/auth/logout', { method: 'POST' }),
+  claimAdmin: (code) => request('/auth/claim-admin', { method: 'POST', body: { code } }),
   me: () => request('/auth/me'),
   authStatus: () => request('/auth/status'),
   updateMe: (data) => request('/auth/me', { method: 'PUT', body: data }),

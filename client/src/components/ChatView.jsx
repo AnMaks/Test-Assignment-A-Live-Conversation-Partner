@@ -216,7 +216,7 @@ export default function ChatView({ ch, meta, pending, onSend, onRate, onRetry, o
               <ShieldCheck size={22} />
               <div className="grow">
                 <b>Сохранить разговор?</b>
-                <div className="small">Создайте аккаунт за 10 секунд — переписка и всё, что {g(persona, 'она', 'он')} о вас {g(persona, 'запомнила', 'запомнил')}, перенесутся в него. Без аккаунта разговор исчезнет, когда вы закроете браузер.</div>
+                <div className="small">Создайте аккаунт за 10 секунд — переписка и всё, что {g(persona, 'она', 'он')} о вас {g(persona, 'запомнила', 'запомнил')}, перенесутся в него. Без аккаунта разговор пропадёт, если закрыть браузер или не заходить 6 часов.</div>
                 <div className="row-btns"><button className="btn grad" onClick={onRegister}>Создать аккаунт</button><button className="btn" onClick={hideNudge}>Позже</button></div>
               </div>
             </div>

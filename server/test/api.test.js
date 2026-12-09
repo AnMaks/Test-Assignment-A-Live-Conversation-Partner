@@ -11,6 +11,10 @@ process.env.STATE_FILE = path.join(tmp, 'state.json');
 process.env.SETTINGS_FILE = path.join(tmp, 'settings.json');
 process.env.UPLOADS_DIR = path.join(tmp, 'uploads');
 process.env.ACCOUNTS_FILE = path.join(tmp, 'accounts.json');
+process.env.DB_FILE = path.join(tmp, 'app.db');
+process.env.ADMIN_SETUP_CODE = 'test-setup-code';
+delete process.env.ADMIN_LOGIN;
+process.env.RATE_REGISTER_PER_IP = '50';
 process.env.USERS_DIR = path.join(tmp, 'users');
 process.env.TELEGRAM_BOT_TOKEN = '';
 process.env.LLM_PROVIDER = 'mock';
@@ -36,7 +40,7 @@ const call = async (method, p, body, { jar = true } = {}) => {
 const saveJar = () => new Map(jarMap);
 const post = (p, b) => call('POST', p, b || {});
 
-test('аккаунты: без входа — гость, первый аккаунт — администратор, пароль проверяется', async () => {
+test('аккаунты: без входа — гость, администратор только по коду настройки, пароль проверяется', async () => {
   const guest = await call('GET', '/bootstrap');
   assert.equal(guest.status, 200, 'главный экран доступен без аккаунта');
   assert.equal(guest.user, null);
@@ -44,16 +48,21 @@ test('аккаунты: без входа — гость, первый акка�
   assert.equal((await call('GET', '/auth/me')).status, 401);
   assert.equal((await call('GET', '/health')).status, 200);
   assert.equal((await post('/auth/register', { login: 'ab', password: '123456' })).status, 400, 'слишком короткий логин');
-  const reg = await post('/auth/register', { login: 'Andrey', password: 'secret1', name: 'Андрей' });
+  assert.equal((await post('/auth/register', { login: 'shorty', password: 'abc1234' }, { jar: false })).status, 400, 'пароль короче 8 символов');
+  assert.equal((await post('/auth/register', { login: 'simple', password: '12345678' }, { jar: false })).status, 400, 'слишком простой пароль');
+  assert.equal((await post('/auth/register', { login: 'wrongcode', password: 'secret-pass1', setupCode: 'nope' }, { jar: false })).status, 403, 'неверный код настройки');
+  assert.equal((await call('GET', '/auth/status')).needsAdmin, true);
+  const reg = await post('/auth/register', { login: 'Andrey', password: 'secret-pass1', name: 'Андрей', setupCode: 'test-setup-code' });
   assert.equal(reg.status, 200);
   assert.equal(reg.user.login, 'andrey');
-  assert.equal(reg.user.admin, true);
-  assert.ok(!JSON.stringify(reg).includes('secret1'));
+  assert.equal(reg.user.admin, true, 'с кодом настройки — администратор');
+  assert.equal((await call('GET', '/auth/status')).needsAdmin, false, 'после назначения код больше не нужен');
+  assert.ok(!JSON.stringify(reg).includes('secret-pass1'));
   assert.ok(!jarMap.has('gid'), 'после регистрации гостевая cookie удаляется');
-  const stored = fs.readFileSync(process.env.ACCOUNTS_FILE, 'utf8');
-  assert.ok(!stored.includes('secret1'), 'пароль хранится только хэшем');
-  assert.equal((await post('/auth/register', { login: 'andrey', password: 'другой1' })).status, 409);
-  assert.equal((await post('/auth/login', { login: 'andrey', password: 'wrong!!' }, { jar: false })).status, 401);
+  const stored = fs.readFileSync(process.env.DB_FILE).toString('latin1');
+  assert.ok(!stored.includes('secret-pass1'), 'пароль хранится только хэшем');
+  assert.equal((await post('/auth/register', { login: 'andrey', password: 'другой-пароль1' })).status, 409);
+  assert.equal((await post('/auth/login', { login: 'andrey', password: 'wrong-pass!!' }, { jar: false })).status, 401);
   const me = await call('GET', '/auth/me');
   assert.equal(me.user.name, 'Андрей');
 });
@@ -152,7 +161,7 @@ test('загрузка фото: только картинки до 2 МБ', asy
 test('у каждого аккаунта свои персонажи и переписка; AI-ключи меняет только администратор', async () => {
   const admin = saveJar();
   jarMap = new Map();
-  const reg = await post('/auth/register', { login: 'olga', password: 'secret2' });
+  const reg = await post('/auth/register', { login: 'olga', password: 'secret-pass2' });
   assert.equal(reg.user.admin, false);
   const boot = await call('GET', '/bootstrap');
   assert.deepEqual(boot.characters.map((c) => c.id), ['vera'], 'у нового аккаунта только Вера');
@@ -187,10 +196,41 @@ test('гость: переписка работает, но не пишется 
   assert.equal((await call('GET', '/characters/vera/state')).character.messages.length, 0);
   jarMap = mine;
 
-  const reg = await post('/auth/register', { login: 'guest.convert', password: 'secret3' });
+  const reg = await post('/auth/register', { login: 'guest.convert', password: 'secret-pass3' });
   assert.equal(reg.movedChats, 1);
   const vera = await call('GET', '/characters/vera/state');
   assert.ok(vera.character.memory.user.some((f) => f.text === 'Зовут Гость'), 'переписка гостя сохранилась в аккаунте');
   assert.ok(fs.existsSync(path.join(process.env.USERS_DIR, reg.user.id, 'state.json')));
   jarMap = admin;
+});
+
+test('лимиты: подбор пароля и бесконечные запросы гостей к AI останавливаются', async () => {
+  const { _resetLimits } = await import('../src/auth/limits.js');
+  _resetLimits();
+  let last;
+  for (let i = 0; i < 9; i++) last = await post('/auth/login', { login: 'andrey', password: 'wrong-' + i }, { jar: false });
+  assert.equal(last.status, 429, 'после 8 неудачных попыток вход для логина временно закрыт');
+  assert.ok(last.retryAfter > 0);
+  _resetLimits();
+  const admin = saveJar();
+  let blocked = null;
+  for (let i = 0; i < 90 && !blocked; i++) {
+    jarMap = new Map(); // каждый раз новый гость — лимит на IP всё равно срабатывает
+    const r = await post('/characters/vera/chat', { text: 'привет ' + i });
+    if (r.status === 429) blocked = i;
+  }
+  assert.ok(blocked !== null && blocked <= 80, 'новая cookie не обходит лимит гостей');
+  _resetLimits();
+  jarMap = admin;
+  assert.equal((await post('/characters/vera/chat', { text: 'Я снова тут' })).status, 200, 'у аккаунта свой, больший лимит');
+});
+
+test('заголовки безопасности и запросы с чужих сайтов', async () => {
+  const r = await fetch(base + '/health');
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  assert.ok(r.headers.get('content-security-policy')?.includes("default-src 'self'"));
+  assert.equal(r.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.equal(r.headers.get('access-control-allow-origin'), null, 'CORS для чужих доменов закрыт');
+  const evil = await fetch(base + '/auth/logout', { method: 'POST', headers: { Origin: 'https://evil.example' } });
+  assert.equal(evil.status, 403);
 });

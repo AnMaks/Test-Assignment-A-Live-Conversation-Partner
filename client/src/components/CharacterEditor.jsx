@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { X, Sparkles } from 'lucide-react';
 import { api } from '../api.js';
 import Avatar from './Avatar.jsx';
+import { photoProps } from '../photo.js';
 
 const TIMEZONES = [
   ['Europe/Kaliningrad', 'Калининград (UTC+2)'], ['Europe/Moscow', 'Москва, Петербург, Казань (UTC+3)'], ['Europe/Samara', 'Самара (UTC+4)'],
@@ -27,7 +28,7 @@ const toForm = (p) => ({
 });
 const lines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(Boolean);
 
-/** Уменьшаем фото в браузере до 512 px, чтобы не гонять мегабайты. */
+/** Уменьшаем фото в браузере до 512 px и сохраняем в WebP, чтобы не гонять мегабайты. */
 function resizeImage(file, max = 512) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -38,7 +39,9 @@ function resizeImage(file, max = 512) {
       c.width = c.height = Math.round(side * k);
       // Обрезаем по центру в квадрат — аватар всё равно круглый
       c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, c.width, c.height);
-      resolve(c.toDataURL('image/jpeg', 0.88));
+      // WebP заметно легче JPEG; если браузер его не умеет, toDataURL вернёт PNG — тогда берём JPEG
+      const webp = c.toDataURL('image/webp', 0.82);
+      resolve(webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/jpeg', 0.88));
       URL.revokeObjectURL(img.src);
     };
     img.onerror = () => reject(new Error('Не удалось прочитать картинку'));
@@ -63,7 +66,7 @@ function PhotoPicker({ value, onChange, onClose }) {
       <div className="picker-grid">
         <button type="button" className="picker-upload" onClick={() => fileRef.current?.click()} disabled={busy}>{busy ? '…' : '⬆︎'}<span>Загрузить</span></button>
         {items.map((u) => (
-          <button type="button" key={u} className={`picker-item ${value === u ? 'on' : ''}`} onClick={() => { onChange(u); onClose(); }}><img src={u} alt="" loading="lazy" /></button>
+          <button type="button" key={u} className={`picker-item ${value === u ? 'on' : ''}`} onClick={() => { onChange(u); onClose(); }}><img {...photoProps(u, '96px')} alt="" loading="lazy" decoding="async" /></button>
         ))}
         {value && <button type="button" className="picker-none" onClick={() => { onChange(null); onClose(); }}>без фото</button>}
       </div>

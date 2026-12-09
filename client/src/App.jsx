@@ -1,18 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { UserPlus, LogIn, UserRound, KeyRound, Sun, Moon, Info, Hand, HelpCircle } from 'lucide-react';
 import { api } from './api.js';
 import Avatar from './components/Avatar.jsx';
 import ChatList from './components/ChatList.jsx';
 import ChatView from './components/ChatView.jsx';
 import Profile from './components/Profile.jsx';
-import CharacterEditor from './components/CharacterEditor.jsx';
-import SettingsModal from './components/SettingsModal.jsx';
 import Discover from './components/Discover.jsx';
 import NavRail from './components/NavRail.jsx';
-import AuthScreen from './components/AuthScreen.jsx';
-import AccountModal from './components/AccountModal.jsx';
-import HelpModal from './components/Help.jsx';
-import Welcome, { WELCOMED_KEY } from './components/Welcome.jsx';
+// Окна, которые нужны не сразу, грузятся по требованию — главный экран открывается быстрее
+const CharacterEditor = lazy(() => import('./components/CharacterEditor.jsx'));
+const SettingsModal = lazy(() => import('./components/SettingsModal.jsx'));
+const AuthScreen = lazy(() => import('./components/AuthScreen.jsx'));
+const AccountModal = lazy(() => import('./components/AccountModal.jsx'));
+const HelpModal = lazy(() => import('./components/Help.jsx'));
+const Welcome = lazy(() => import('./components/Welcome.jsx'));
+const WELCOMED_KEY = 'welcomed';
 import ConfirmHost, { ask } from './components/Confirm.jsx';
 
 function useMedia(q) {
@@ -83,7 +85,7 @@ export default function App() {
   /** Окно входа/регистрации поверх приложения (гость может закрыть его и продолжить). */
   const openAuth = useCallback((mode = 'register', reason = null) => {
     setAuth({ hasUsers: true, mode, reason });
-    api.authStatus().then((st) => setAuth((a) => (a ? { ...a, hasUsers: st.hasUsers } : a))).catch(() => {});
+    api.authStatus().then((st) => setAuth((a) => (a ? { ...a, hasUsers: st.hasUsers, needsAdmin: st.needsAdmin } : a))).catch(() => {});
   }, []);
   const onAuthDone = (r) => {
     setAuth(null); setMe(r); setFatal(null);
@@ -144,7 +146,8 @@ export default function App() {
   const boot = useCallback(() => {
     opened.current = new Set();
     api.bootstrap().then((r) => {
-      setMe({ user: r.user, telegram: r.telegram });
+      setMe({ user: r.user, telegram: r.telegram, needsAdmin: r.needsAdmin });
+      if (r.guestLost) toast('Прошлый гостевой разговор удалён: без аккаунта переписка хранится 6 часов. Чтобы ничего не терялось, создайте аккаунт.', 'warn');
       setMeta(r.meta);
       apply(r);
       if (window.matchMedia('(max-width: 760px)').matches && !PROFILE_TABS.includes(HASH) && HASH !== 'chat') setMobileView('list');
@@ -154,7 +157,7 @@ export default function App() {
     }).catch((e) => {
       setFatal(e.message);
     });
-  }, [apply, openChat, select]);
+  }, [apply, openChat, select, toast]);
 
   useEffect(() => {
     if (started.current) return;
@@ -178,7 +181,7 @@ export default function App() {
 
 
   if (!ch || !meta) {
-    if (auth) return <AuthScreen firstRun={!auth.hasUsers} mode={auth.mode} reason={auth.reason} onDone={onAuthDone} onClose={() => setAuth(null)} />;
+    if (auth) return <Suspense fallback={null}><AuthScreen firstRun={!auth.hasUsers} needsAdmin={auth.needsAdmin} mode={auth.mode} reason={auth.reason} onDone={onAuthDone} onClose={() => setAuth(null)} /></Suspense>;
     return (
       <div className="splash">
         {fatal ? <div className="error-box">{fatal}<br /><button className="btn" onClick={() => location.reload()}>Обновить</button></div> : <div className="typing big"><span /><span /><span /></div>}
@@ -330,28 +333,30 @@ export default function App() {
         </div>
       )}
 
-      {editor && (
-        <CharacterEditor
-          initial={editor.mode === 'edit' ? editor.ch : null} temperaments={meta.temperaments}
-          onClose={() => setEditor(null)} onSaved={onSaved} toast={toast}
-        />
-      )}
-      {help && <HelpModal onClose={() => setHelp(false)} guest={guest} onRegister={() => { setHelp(false); openAuth('register'); }} onRestartTour={() => { setHelp(false); setView('discover'); setWelcome(true); }} />}
-      {welcome && characters.length > 0 && <Welcome characters={characters} initialName={me?.user?.name} onOpen={onOpen} onCreate={() => setEditor({ mode: 'new' })} onClose={() => setWelcome(false)} />}
-      {auth && <AuthScreen overlay firstRun={!auth.hasUsers} mode={auth.mode} reason={auth.reason} onDone={onAuthDone} onClose={() => setAuth(null)} />}
-      {account && me?.user && (
-        <AccountModal
-          me={me} setMe={setMe} onClose={() => setAccount(false)} toast={toast} focus={account === 'telegram' ? 'telegram' : null}
-          onLogout={onLogout} onResetAll={onResetAll} onSettings={() => { setAccount(false); setSettings(true); }}
-        />
-      )}
-      {settings && admin && (
-        <SettingsModal
-          system={system} onClose={() => setSettings(false)} toast={toast}
-          onSaved={() => api.state(id).then(apply).catch(() => {})}
-          onToggleFailure={onToggleFailure} onResetAll={onResetAll}
-        />
-      )}
+      <Suspense fallback={null}>
+        {editor && (
+          <CharacterEditor
+            initial={editor.mode === 'edit' ? editor.ch : null} temperaments={meta.temperaments}
+            onClose={() => setEditor(null)} onSaved={onSaved} toast={toast}
+          />
+        )}
+        {help && <HelpModal onClose={() => setHelp(false)} guest={guest} onRegister={() => { setHelp(false); openAuth('register'); }} onRestartTour={() => { setHelp(false); setView('discover'); setWelcome(true); }} />}
+        {welcome && characters.length > 0 && <Welcome characters={characters} initialName={me?.user?.name} onOpen={onOpen} onCreate={() => setEditor({ mode: 'new' })} onClose={() => setWelcome(false)} />}
+        {auth && <AuthScreen overlay firstRun={!auth.hasUsers} needsAdmin={auth.needsAdmin} mode={auth.mode} reason={auth.reason} onDone={onAuthDone} onClose={() => setAuth(null)} />}
+        {account && me?.user && (
+          <AccountModal
+            me={me} setMe={setMe} onClose={() => setAccount(false)} toast={toast} focus={account === 'telegram' ? 'telegram' : null}
+            onLogout={onLogout} onResetAll={onResetAll} onSettings={() => { setAccount(false); setSettings(true); }}
+          />
+        )}
+        {settings && admin && (
+          <SettingsModal
+            system={system} onClose={() => setSettings(false)} toast={toast}
+            onSaved={() => api.state(id).then(apply).catch(() => {})}
+            onToggleFailure={onToggleFailure} onResetAll={onResetAll}
+          />
+        )}
+      </Suspense>
 
       <ConfirmHost />
       <div className="toasts">{toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}</div>
