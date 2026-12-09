@@ -9,7 +9,7 @@
 Выберите одно задание и создайте работающий прототип. Нам важно увидеть, как вы мыслите, используете AI, работаете с данными и проверяете результат.
 Варианты заданий
 
-1. [Живой собеседник](https://docs.google.com/document/d/1WOpGq1ki9Iqinj6TQFUCu3hDiZ-IwtzP/edit?usp=sharing&ouid=<id>&rtpof=true&sd=true) — персонаж с характером, эмоциями и собственной жизнью.
+1. [Живой собеседник](https://docs.google.com/document/d/<id>) — персонаж с характером, эмоциями и собственной жизнью.
 
 Общие правила
 
@@ -4353,7 +4353,7 @@ for l in open('transcript.jsonl',encoding='utf8'):
 
 ```
 Counter({('assistant', 'list'): 176, ('user', 'list'): 106, ('data-flow-records', '-'): 97, ('api-request', '-'): 92, ('custom-title', '-'): 54, ('last-prompt', '-'): 53, ('atis-latch', '-'): 53, ('agent-name', '-'): 53, ('attachment', '-'): 44, ('api-request-blob', 'list'): 31, ('file-history-delta', '-'): 27, ('tools-used', '-'): 17, ('api-request-shape', '-'): 3, ('queue-operation', '-'): 2, ('file-history-snapshot', '-'): 2, ('denial-counts', '-'): 2, ('derived-from', '-'): 1, ('user', 'str'): 1, ('system', '-'): 1})
-{"parentUuid": null, "isSidechain": false, "promptId": "cd057728-dd06-4da6-8ec9-13b825d154cd", "type": "user", "message": {"role": "user", "content": "�������� ������� ��� �������������\n�������� ���� ������� � �������� ���������� ��������. ��� ����� �������, ��� �� �������, ����������� AI, ��������� � ������� � ���������� ���������.\n�������� �������\n\n1. [����� ����������](https://docs.google.com/document/d/1WOpGq1ki9Iqinj6TQFUCu3hDiZ-IwtzP/edit?usp=sharing&ouid=<id>&rtpof=true&sd=true) � �������� � ����������, �������� � ����������� ������.\n\n����� �������\n\n* �������� �
+{"parentUuid": null, "isSidechain": false, "promptId": "cd057728-dd06-4da6-8ec9-13b825d154cd", "type": "user", "message": {"role": "user", "content": "�������� ������� ��� �������������\n�������� ���� ������� � �������� ���������� ��������. ��� ����� �������, ��� �� �������, ����������� AI, ��������� � ������� � ���������� ���������.\n�������� �������\n\n1. [����� ����������](https://docs.google.com/document/d/<id>) � �������� � ����������, �������� � ����������� ������.\n\n����� �������\n\n* �������� �
 Shell cwd was reset to D:\Lucru\Test zadan
 ```
 
