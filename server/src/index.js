@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store/store.js';
-import { getCharacter, TEMPERAMENTS, localTime } from './core/persona.js';
+import { getCharacter, TEMPERAMENTS, localTime, characterNow } from './core/persona.js';
 import { moodSummary } from './core/mood.js';
 import { closeness } from './core/closeness.js';
 import { PARAMS, TOPICS, TOPIC_LIMITS, FEEDBACK_RULES } from './core/adaptation.js';
@@ -91,7 +91,7 @@ function characterState(store, id) {
     builtin: ch.builtin,
     persona: p,
     arcsSource: ch.builtin ? 'authored' : rec.arcsSource,
-    localTime: localTime(p),
+    localTime: localTime(p, characterNow(rec)),
     messages: rec.messages,
     mood: { ...moodSummary(rec.mood, p.gender), log: rec.mood.log.slice(-60), baseline: p.baselineMood },
     memory: rec.memory,

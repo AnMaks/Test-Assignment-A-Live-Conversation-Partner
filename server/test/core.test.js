@@ -304,3 +304,52 @@ test('офлайн-режим: имя — знакомство, а плохая 
   assert.match(say('привет, я Олег', { newFacts: ['Зовут Олег'] }), /Олег, приятно познакомиться/);
   assert.doesNotMatch(say('я сегодня уволился, страшновато', { newFacts: ['Сегодня уволился'], tone: 'sad' }), /интересно|Запомню/);
 });
+
+test('«Прошёл день» двигает календарь персонажа, а пауза видна модели', async () => {
+  const { characterNow, localTime } = await import('../src/core/persona.js');
+  const { historyForLLM } = await import('../src/core/conversation.js');
+  const { buildSystemPrompt } = await import('../src/core/prompt.js');
+  const { createInitialState } = await import('../src/core/initialState.js');
+  const { persona, arcs } = BUILTIN.vera;
+  const rec = createInitialState().characters.vera;
+  rec.stories.dayOffset = 2;
+  assert.equal(Math.round((characterNow(rec) - Date.now()) / 864e5), 2);
+  const day = localTime(persona, characterNow(rec)).text.split(',')[0];
+  assert.match(buildSystemPrompt({ persona, rec, arcs }), new RegExp(`План на сегодня: ${day}`));
+  rec.memory.user.push({ text: 'Сегодня тяжёлый день', ts: new Date().toISOString(), dayOffset: 0 }, { text: 'Есть кот', ts: new Date().toISOString(), dayOffset: 2 });
+  assert.match(buildSystemPrompt({ persona, rec, arcs }), /- Сегодня тяжёлый день \(рассказано 2 дн\. назад\)\n- Есть кот\n/);
+  delete rec.stories.dayOffset; // сохранённое раньше состояние
+  assert.ok(Math.abs(characterNow(rec) - Date.now()) < 1000);
+
+  const ts = new Date().toISOString();
+  const h = historyForLLM([
+    { role: 'user', text: 'сегодня тяжёлый день', ts }, { role: 'assistant', text: 'держись', ts },
+    { role: 'event', text: 'Прошёл день', ts, meta: { timeSkip: true } }, { role: 'user', text: 'привет', ts },
+  ]);
+  assert.deepEqual(h.map((m) => m.content), ['[служебно: написано 1 дн. назад] сегодня тяжёлый день', 'держись', 'привет']);
+  const old = new Date(Date.now() - 3 * 864e5).toISOString();
+  assert.match(historyForLLM([{ role: 'user', text: 'привет', ts: old }])[0].content, /3 дн\. назад/, 'настоящая пауза тоже учитывается');
+});
+
+test('близкие: персонаж знает о них только то, что есть в хронике', async () => {
+  const { mentionedFriends } = await import('../src/core/persona.js');
+  const { friendsNews } = await import('../src/core/prompt.js');
+  const { createInitialState } = await import('../src/core/initialState.js');
+  const p = BUILTIN.vera.persona;
+  const who = (t) => mentionedFriends(p, t).map((f) => f.id);
+  assert.deepEqual(who('Как там Леша?'), ['lesha']);
+  assert.deepEqual(who('что у Даши и Марины Петровны'), ['dasha', 'marina']);
+  assert.equal(who('что нового у твоих друзей?').length, 3);
+  assert.deepEqual(who('дашь совет?'), []);
+  const rec = createInitialState().characters.vera;
+  rec.memory.timeline.push({ friend: 'lesha', text: 'Лёша собрал группу' });
+  assert.match(friendsNews(p, rec), /Лёша: последнее — Лёша собрал группу\n- Даша: новостей не было/);
+});
+
+test('анализ без AI: «я Андрей» запоминается как имя', async () => {
+  const { heuristicAnalysis } = await import('../src/core/analyzer.js');
+  const facts = (t) => heuristicAnalysis(t, BUILTIN.vera.persona).newFacts;
+  assert.deepEqual(facts('Привет, я Андрей. Сегодня тяжёлый день'), ['Зовут Андрей']);
+  assert.deepEqual(facts('я Петербург люблю'), []);
+  assert.deepEqual(facts('Ну я пойду.'), []);
+});

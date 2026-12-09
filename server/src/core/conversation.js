@@ -5,8 +5,8 @@ import { analyzeMessage, isDuplicateFact } from './analyzer.js';
 import { applyMoodChange, decayMood, moodFromUserTone, moodLabel } from './mood.js';
 import { applyStyleFeedback, applyImplicitSignals, applyRating, FEEDBACK_RULES } from './adaptation.js';
 import { advanceStories, stepsForPause } from './stories.js';
-import { buildSystemPrompt } from './prompt.js';
-import { localTime, getCharacter, g } from './persona.js';
+import { buildSystemPrompt, friendsNews } from './prompt.js';
+import { localTime, characterNow, mentionedFriends, getCharacter, g } from './persona.js';
 import { currentRoutine } from './routine.js';
 import { getNews, findNews } from '../news/news.js';
 import { getWeather } from '../news/weather.js';
@@ -37,13 +37,21 @@ function updateRec(store, id, fn) {
 }
 
 /** История для модели: несколько коротких сообщений персонажа подряд склеиваются через «||» — так модель видит свой формат. */
-function historyForLLM(messages, limit = 12) {
+export function historyForLLM(messages, limit = 12) {
   const out = [];
+  let skipsAfter = messages.filter((m) => m.meta?.timeSkip).length;
   for (const m of messages) {
+    if (m.meta?.timeSkip) skipsAfter -= 1;
     if ((m.role !== 'user' && m.role !== 'assistant') || m.status === 'failed') continue;
+    // Подписываем старые реплики собеседника: иначе его «сегодня» недельной давности модель считает сегодняшним
+    const days = skipsAfter + Math.round((Date.now() - new Date(m.ts)) / 864e5);
+    const text = m.role === 'user' && days > 0 ? `[служебно: написано ${days} дн. назад] ${m.text}` : m.text;
     const prev = out.at(-1);
-    if (prev && prev.role === m.role) prev.content += m.role === 'assistant' ? `\n${BUBBLE_SEP}\n${m.text}` : `\n${m.text}`;
-    else out.push({ role: m.role, content: m.text });
+    if (prev && prev.role === m.role) prev.content += m.role === 'assistant' ? `
+${BUBBLE_SEP}
+${text}` : `
+${text}`;
+    else out.push({ role: m.role, content: text });
   }
   return out.slice(-limit);
 }
@@ -137,7 +145,7 @@ async function generateOpener(store, id, { hoursAway = 0, reason = 'session' } =
       ...historyForLLM(rec.messages, 10),
       { role: 'user', content: `[служебно: собеседник открыл чат${firstMeeting ? ', это ваше ПЕРВОЕ знакомство — коротко представься и спроси, как зовут собеседника' : ''}${hoursAway > 1 && hoursAway < 1e6 ? `, не общались около ${Math.round(hoursAway)} ч` : ''}. ${g(p, 'Напиши первой', 'Напиши первым')}.]` },
     ],
-    mock: { kind: 'opener', persona: mockPersona(p), mood: moodLabel(rec.mood, p.gender), event: tellEvent, news: featuredNews, userFacts: rec.memory.user, hoursAway, routine: currentRoutine(p), weather },
+    mock: { kind: 'opener', persona: mockPersona(p), mood: moodLabel(rec.mood, p.gender), event: tellEvent, news: featuredNews, userFacts: rec.memory.user, hoursAway, routine: currentRoutine(p, characterNow(rec)), weather },
   });
   const newsRefs = extractNewsRefs(res.text, news);
   let burst = [];
@@ -147,7 +155,7 @@ async function generateOpener(store, id, { hoursAway = 0, reason = 'session' } =
     burst = burstMessages(res.text, {
       persona: p, rec: s, news,
       baseMeta: { initiative: true, reason, provider: res.provider, model: res.model, mood: moodMeta(s, p), tellEventId: tellEvent?.id || null, topic: s.session.pendingInitiative.topic },
-      fullMeta: { fallbackUsed: res.fallbackUsed, attempts: res.attempts, usedFacts: s.memory.user.slice(-25).map((f) => f.text), routine: currentRoutine(p).activity, weather: weather?.line || null },
+      fullMeta: { fallbackUsed: res.fallbackUsed, attempts: res.attempts, usedFacts: s.memory.user.slice(-25).map((f) => f.text), routine: currentRoutine(p, characterNow(s)).activity, weather: weather?.line || null },
     });
     s.messages.push(...burst);
   });
@@ -204,11 +212,13 @@ export function skipTime(store, id) {
     updateRec(store, id, (s) => {
       decayMood(s.mood, 12, p.baselineMood);
       events = advanceStories(s, arcs, 1);
+      s.stories.dayOffset = (s.stories.dayOffset || 0) + 1;
+      const today = localTime(p, characterNow(s)).text.replace(/\s+в\s+\d.*$/, '');
       s.messages.push({
         id: uid('e'), role: 'event', ts: new Date().toISOString(), status: 'ok',
         text: events.length
-          ? `⏩ Прошёл день (день ${s.stories.day}). История «${events[0].arcTitle}», шаг ${events[0].step}/${events[0].totalSteps}.`
-          : '⏩ Прошёл день. Все истории персонажа уже завершены — их можно сбросить в профиле.',
+          ? `⏩ Прошёл день, у персонажа теперь ${today}. История «${events[0].arcTitle}», шаг ${events[0].step}/${events[0].totalSteps}.`
+          : `⏩ Прошёл день, у персонажа теперь ${today}. Все истории уже завершены — их можно сбросить в профиле.`,
         meta: { events: events.map((e) => e.id), timeSkip: true },
       });
     });
@@ -238,7 +248,7 @@ async function respond(store, id, userMsgId, { retry = false } = {}) {
   const { persona: p, rec } = ch;
   const userMsg = rec.messages.find((m) => m.id === userMsgId && m.role === 'user');
   if (!userMsg) throw Object.assign(new Error('Сообщение не найдено'), { status: 404 });
-  const history = rec.messages.filter((m) => m.ts < userMsg.ts && m.role !== 'event');
+  const history = rec.messages.filter((m) => m.ts < userMsg.ts);
 
   // 1. Анализ реплики (не критичен: при сбое — эвристики)
   const analysis = await analyzeMessage(userMsg.text, { knownFacts: rec.memory.user.map((f) => f.text), history, persona: p });
@@ -249,7 +259,7 @@ async function respond(store, id, userMsgId, { retry = false } = {}) {
     updateRec(store, id, (s) => {
       for (const f of analysis.newFacts) {
         if (!isDuplicateFact(f, s.memory.user)) {
-          const fact = { id: uid('f'), text: f, ts: new Date().toISOString(), sourceMsgId: userMsg.id };
+          const fact = { id: uid('f'), text: f, ts: new Date().toISOString(), dayOffset: s.stories.dayOffset || 0, sourceMsgId: userMsg.id };
           s.memory.user.push(fact);
           changes.facts.push(fact);
         }
@@ -271,7 +281,10 @@ async function respond(store, id, userMsgId, { retry = false } = {}) {
   const s = store.state.characters[id];
   const untold = s.memory.timeline.filter((e) => !e.told);
   const asksAbout = /(как (ты|дела|жизнь|поживаешь)|что (у тебя )?нового|расскажи (о себе|что-нибудь)|как прош[её]л)/i.test(userMsg.text);
-  const tellEvent = untold.length && (asksAbout || Math.random() < s.adaptation.params.initiative * 0.5) ? untold[0] : null;
+  // Спросили о ком-то из близких — рассказываем событие именно о нём, если оно есть
+  const askedFriends = mentionedFriends(p, userMsg.text);
+  const friendEvent = untold.find((e) => askedFriends.some((f) => f.id === e.friend));
+  const tellEvent = friendEvent || (!askedFriends.length && untold.length && (asksAbout || Math.random() < s.adaptation.params.initiative * 0.5) ? untold[0] : null);
 
   // 6. Новости города персонажа: конкретная (кнопка «Обсудить») или список свежих заголовков
   const newsData = await getNews({ city: p.city });
@@ -282,7 +295,7 @@ async function respond(store, id, userMsgId, { retry = false } = {}) {
 
   // 7. Промпт и генерация
   const weather = await getWeather(p.city);
-  const routine = currentRoutine(p);
+  const routine = currentRoutine(p, characterNow(s));
   const system = buildSystemPrompt({ ...ch, rec: s }, {
     news, tellEvent, userEmotionGuess: analysis.userEmotionGuess, weather,
     userStyle: userStyleHint(s.messages), recentOpenings: recentReplies(s.messages).map(openingOf),
@@ -293,10 +306,13 @@ async function respond(store, id, userMsgId, { retry = false } = {}) {
   if (analysis.styleFeedback.length) {
     userContent += `\n[служебно: собеседник просит изменить стиль (${analysis.styleFeedback.map((k) => FEEDBACK_RULES[k]?.label).join(', ')}). Коротко покажи, что ${g(p, 'услышала', 'услышал')}, и СРАЗУ следуй новому стилю. Характер не меняй.]`;
   }
+  if (askedFriends.length) {
+    userContent += `\n[служебно: о близких известно только это, новых событий не придумывай:\n${friendsNews(p, s, askedFriends)}]`;
+  }
   let res;
   try {
     res = await chat({
-      messages: [{ role: 'system', content: system }, ...historyForLLM(history), { role: 'user', content: userContent }],
+      messages: [{ role: 'system', content: system }, ...historyForLLM([...history, { ...userMsg, status: 'ok', text: userContent }], 13)],
       mock: {
         kind: 'reply', persona: mockPersona(p), userText: userMsg.text, mood: moodLabel(s.mood, p.gender), analysis, userFacts: s.memory.user, untoldEvent: tellEvent,
         news: focusNews || (analysis.asksAboutNews ? news[0] : null), style: s.adaptation.params,

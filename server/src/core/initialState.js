@@ -25,6 +25,7 @@ export function createCharacterState(persona, arcs) {
     stories: {
       progress: Object.fromEntries(arcs.map((a) => [a.id, 0])),
       day: 1,
+      dayOffset: 0, // сколько дней пропущено кнопкой «Прошёл день»: календарь персонажа впереди настоящего
       lastAdvanceAt: now,
     },
     adaptation: defaultAdaptation(),

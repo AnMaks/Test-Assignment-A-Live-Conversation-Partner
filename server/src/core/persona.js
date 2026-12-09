@@ -105,3 +105,21 @@ export function normalizePersona(input = {}) {
     baselineMood: { valence: TEMPERAMENTS[temperament].valence, energy: TEMPERAMENTS[temperament].energy },
   };
 }
+
+/** «Сейчас» для персонажа: настоящее время плюс дни, пропущенные кнопкой «Прошёл день». */
+export const characterNow = (rec) => new Date(Date.now() + (rec?.stories?.dayOffset || 0) * 864e5);
+
+/** О ком из близких говорит текст («как там Лёша?», «что у Леши с Дашей»). «Друзья» вообще — значит обо всех. */
+export function mentionedFriends(persona, text) {
+  const norm = (x) => String(x || '').toLowerCase().replace(/ё/g, 'е');
+  const t = norm(text);
+  const friends = persona.friends || [];
+  const named = friends.filter((f) => {
+    const first = norm(f.name).split(/\s+/)[0];
+    const stem = /[аяьй]$/.test(first) && first.length > 3 ? first.slice(0, -1) : first;
+    const words = t.match(/\p{L}+/gu) || [];
+    return stem.length > 1 && words.some((w) => w === first || (w.startsWith(stem) && w.length <= first.length + 2 && w !== stem + 'ь'));
+  });
+  if (named.length) return named;
+  return /(?<!\p{L})(друз(ья|ей|ьям|ьями|ьях)|подруг\p{L}*|близки(е|х|м|ми))(?!\p{L})/u.test(t) ? friends : [];
+}

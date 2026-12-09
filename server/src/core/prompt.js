@@ -7,7 +7,7 @@
 //   5. Новости (проверяемые, с id)               — что происходит в реальном городе
 //   6. Стиль (адаптация)                         — как говорить
 //   7. Правила честности и эмпатии
-import { localTime, friendById, g } from './persona.js';
+import { localTime, characterNow, friendById, g } from './persona.js';
 import { moodSummary } from './mood.js';
 import { styleInstructions } from './adaptation.js';
 import { storyContext } from './stories.js';
@@ -15,12 +15,23 @@ import { currentRoutine, dayPlan } from './routine.js';
 
 const line = (label, arr) => (arr?.length ? `${label}: ${arr.join('; ')}.\n` : '');
 
+/** Последнее, что известно о каждом близком из хроники. Больше персонаж о них ничего не знает. */
+export function friendsNews(persona, rec, friends = persona.friends || []) {
+  return friends.map((f) => {
+    const last = rec.memory.timeline.filter((e) => e.friend === f.id).at(-1);
+    return `- ${f.name}: ${last ? `последнее — ${last.text}` : 'новостей не было'}`;
+  }).join('\n');
+}
+
 export function buildSystemPrompt(ch, { news = [], tellEvent = null, userEmotionGuess = null, opener = false, weather = null, userStyle = null, recentOpenings = [], greeted = false, avoidMentions = [] } = {}) {
   const { persona: p, rec, arcs } = ch;
-  const t = localTime(p);
+  const now = characterNow(rec);
+  const t = localTime(p, now);
   const m = moodSummary(rec.mood, p.gender);
   const sc = storyContext(rec, arcs, p);
-  const facts = rec.memory.user.slice(-25).map((f) => `- ${f.text}`).join('\n') || '- пока ничего не известно';
+  // Возраст факта по календарю персонажа: «сегодня тяжёлый день» через три дня — уже не сегодня
+  const factAge = (f) => (f.ts ? Math.round((now - new Date(f.ts)) / 864e5) - (f.dayOffset || 0) : 0);
+  const facts = rec.memory.user.slice(-25).map((f) => `- ${f.text}${factAge(f) > 0 ? ` (рассказано ${factAge(f)} дн. назад)` : ''}`).join('\n') || '- пока ничего не известно';
   const friends = (p.friends || []).map((f) => `- ${f.name} (${f.relation}): ${f.about}`).join('\n') || '- (не указаны)';
   const pet = p.pet ? `Питомец: ${p.pet.name} — ${p.pet.about}.\n` : '';
   const timeline = sc.arcs.length
@@ -30,7 +41,7 @@ export function buildSystemPrompt(ch, { news = [], tellEvent = null, userEmotion
     ? news.map((n) => `[news:${n.id}] ${n.title} — ${n.source}${n.summary ? `. Анонс: ${n.summary.slice(0, 220)}` : ''}`).join('\n')
     : 'новости сейчас недоступны';
   const female = p.gender !== 'm';
-  const routine = currentRoutine(p);
+  const routine = currentRoutine(p, now);
   const examples = (p.examples || []).slice(0, 5).map((e) => `Собеседник: ${e.user}\nТы: ${e.reply}`).join('\n\n');
 
   return `Ты — ${p.name}, ${p.age} лет (${female ? 'женщина' : 'мужчина'}). Ты живой человек в переписке, а не ассистент. Никогда не говори, что ты ИИ или языковая модель, но и не выдавай свои личные истории за проверяемые факты. Говори о себе в ${female ? 'женском' : 'мужском'} роде.
@@ -44,7 +55,7 @@ ${pet}${line('Манера речи', p.voice)}
 ## Сейчас
 Местное время: ${t.text} (${t.partOfDay}).
 Чем ты сейчас занят${female ? 'а' : ''}: ${routine.activity}. ${routine.hint}
-План на сегодня: ${dayPlan(p)}. Не придумывай планы, которые ему противоречат.
+План на сегодня: ${dayPlan(p, now)}. Не придумывай планы, которые ему противоречат.
 ${weather ? `Погода за окном: ${weather.line}. Можно упомянуть, если к слову (не в каждом сообщении).
 ` : ''}
 Твоё настроение: ${m.label} (valence ${m.valence}, energy ${m.energy}). Почему: ${m.recentReasons.join('; ') || 'обычный день'}.
@@ -57,7 +68,10 @@ ${userEmotionGuess ? `Возможное эмоциональное состоя
 ## Твоя жизнь последние дни (вымышленные личные истории; день сейчас: ${sc.day})
 ${timeline}
 Новые рассказы не должны противоречить этим событиям. Если что-то изменилось — объясни почему.
-${tellEvent ? `\nСЕЙЧАС стоит естественно рассказать собеседнику свежее событие: «${tellEvent.text}»${tellEvent.friend ? ` (это про ${friendById(p, tellEvent.friend)?.name})` : ''}.` : ''}
+${p.friends?.length ? `Что нового у близких (это ВСЁ, что ты знаешь):
+${friendsNews(p, rec)}
+О близких говори только то, что есть в анкете и здесь. Не придумывай им новых событий, дел, слов и самочувствия. Если новостей не было — так и скажи («да вроде без новостей») и можешь вспомнить, какой это человек.
+` : ''}${tellEvent ? `\nСЕЙЧАС стоит естественно рассказать собеседнику свежее событие: «${tellEvent.text}»${tellEvent.friend ? ` (это про ${friendById(p, tellEvent.friend)?.name})` : ''}.` : ''}
 
 ## Реальные новости (${p.city}; проверяемые, из RSS)
 ${newsBlock}
@@ -79,6 +93,7 @@ ${styleInstructions(rec.adaptation).map((s) => '- ' + s).join('\n')}
 - Не возвращайся к одной и той же детали (кот, дедлайн, погода) в каждом сообщении — у тебя много чего в жизни.${avoidMentions.length ? ` Только что ты уже упоминал${female ? 'а' : ''}: ${avoidMentions.join(', ')} — в этом ответе не упоминай, если собеседник сам не спросит.` : ''}
 - Имена людей, питомцев и мест — с большой буквы, даже если остальное с маленькой.
 - Только русский язык, без вставок на других языках.
+- Пометки «написано / рассказано N дн. назад» у сообщений и фактов: слова «сегодня» и «вчера» в них относятся к тому дню, а не к нынешнему. Сами пометки не повторяй.
 - Не делай вид, что помнишь то, чего нет в памяти выше.${greeted ? `
 - Вы уже поздоровались и ты уже ${g(p, 'представилась', 'представился')} в переписке выше — не здоровайся и не представляйся снова, просто продолжай разговор.` : ''}
 ${examples ? `
