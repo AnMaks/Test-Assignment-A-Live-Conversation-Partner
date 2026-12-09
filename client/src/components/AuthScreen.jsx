@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X, MessageCircle, Brain, BookOpen, UserRound } from 'lucide-react';
 import { api } from '../api.js';
+import Logo from './Logo.jsx';
 
 // Блок «Я владелец сайта» обычным посетителям не нужен и только путает: он виден на localhost
 // или по адресу с ?setup (владелец открывает его сам, код — в консоли сервера)
@@ -21,8 +22,7 @@ export default function AuthScreen({ onDone, onClose, mode: initialMode = 'regis
   return (
     <div className={`auth ${overlay ? 'overlay' : ''}`} onClick={overlay ? onClose : undefined}>
       <section className="auth-promo">
-        <div className="rail-logo big">ЖС</div>
-        <h1>Живой собеседник</h1>
+        <h1><Logo size={64} tagline /></h1>
         <p>Аккаунт нужен, чтобы разговор не терялся: память, истории и чаты сохранятся, а писать можно будет и из Telegram.</p>
         <ul>
           <li><MessageCircle size={18} /> Переписка на сайте и в Telegram — одна и та же</li>

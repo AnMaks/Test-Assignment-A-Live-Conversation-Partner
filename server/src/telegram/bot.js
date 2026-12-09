@@ -116,7 +116,7 @@ export async function handleUpdate(update, api) {
   }
 
   const user = userByChatId(chatId);
-  if (!user) return send(`Привет! Это бот «Живого собеседника».\n${LINK_HELP}`);
+  if (!user) return send(`Привет! Это бот «Живо».\n${LINK_HELP}`);
   const store = storeFor(user.id);
   const ch = activeCharacter(store);
 
@@ -126,7 +126,7 @@ export async function handleUpdate(update, api) {
       return send('С кем поговорим?', { reply_markup: charsKeyboard(store) });
     case 'help':
       return send([
-        '<b>Живой собеседник</b> — персонажи с характером, настроением, памятью и своей жизнью.',
+        '<b>Живо</b> — персонажи с характером, настроением, памятью и своей жизнью.',
         'Просто пишите сообщения — ответит выбранный персонаж. Переписка общая с сайтом.',
         '', ...COMMANDS.map((c) => `/${c.command} — ${esc(c.description)}`),
       ].join('\n'));

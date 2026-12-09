@@ -1,3 +1,4 @@
+import Logo from './Logo.jsx';
 import { Compass, MessageCircle, Plus, HelpCircle, Sparkles, ShieldCheck, Send, UserRound, LogIn, ArrowUp } from 'lucide-react';
 
 // Футер главной страницы: разделы, помощь, о проекте и честные пометки (AI, вымысел, источники).
@@ -19,7 +20,7 @@ export default function Footer({ onChats, onCreate, onHelp, onAccount, onTelegra
     <footer className="site-footer">
       <div className="footer-inner">
         <div className="footer-brand">
-          <div className="footer-logo"><span className="rail-logo">ЖС</span><b>Живой собеседник</b></div>
+          <Logo size={40} tagline />
           <p className="small">Место, где можно просто поговорить — с тем, кто помнит ваш прошлый разговор и сам расскажет, что у него нового.</p>
           {guest
             ? <button className="btn" onClick={onRegister}><UserRound size={16} /> Создать аккаунт</button>
@@ -42,8 +43,7 @@ export default function Footer({ onChats, onCreate, onHelp, onAccount, onTelegra
         ])}
       </div>
       <div className="footer-bottom">
-        <span className="small">© {year} Живой собеседник. Персонажи — AI и могут ошибаться; истории из их жизни — вымысел, новости — из открытых источников со ссылкой.</span>
-        <span className="small footer-credits">Иконки — Lucide (ISC) · лица — StyleGAN, несуществующие люди · кот — Wikimedia Commons (CC0)</span>
+        <span className="small">© {year} Живо. Персонажи — AI и могут ошибаться; истории из их жизни — вымысел, новости — из открытых источников со ссылкой.</span>
         <button className="footer-top" onClick={() => scrollTo('.discover-head')} aria-label="Наверх" title="Наверх"><ArrowUp size={18} /></button>
       </div>
     </footer>

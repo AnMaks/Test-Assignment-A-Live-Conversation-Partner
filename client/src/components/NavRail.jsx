@@ -2,6 +2,7 @@
 // Иконки — набор Lucide (лицензия ISC).
 import { Compass, MessageCircle, Plus, KeyRound, Sun, Moon, LogIn, Send, HelpCircle } from 'lucide-react';
 import Avatar from './Avatar.jsx';
+import { LogoIcon } from './Logo.jsx';
 
 export default function NavRail({ view, onView, onCreate, onSettings, theme, onTheme, unread = 0, bottom = false, user, onAccount, onHelp }) {
   const item = (id, label, Icon, onClick, active, badge, cls = '') => (
@@ -12,7 +13,7 @@ export default function NavRail({ view, onView, onCreate, onSettings, theme, onT
   );
   return (
     <nav className={bottom ? 'bottom-nav' : 'rail'}>
-      {!bottom && <div className="rail-logo" title="Живой собеседник">ЖС</div>}
+      {!bottom && <div className="rail-logo" title="Живо"><LogoIcon size={44} /></div>}
       {item('discover', 'Обзор', Compass, () => onView('discover'), view === 'discover')}
       {item('chats', 'Чаты', MessageCircle, () => onView('chat'), view === 'chat', unread)}
       {item('create', 'Создать', Plus, onCreate, false)}

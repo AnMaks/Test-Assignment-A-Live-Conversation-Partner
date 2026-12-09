@@ -370,7 +370,7 @@ app.use((e, req, res, next) => {
 const PORT = Number(process.env.SERVER_PORT) || 3001;
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   app.listen(PORT, () => {
-    console.log(`Сервер «Живого собеседника»: http://localhost:${PORT}`);
+    console.log(`Сервер «Живо»: http://localhost:${PORT}`);
     const code = accounts.adminSetupCode();
     if (code) console.log(`\n  Администратора пока нет. Код настройки: ${code}\n  Введите его при регистрации (или в «Аккаунте»), чтобы управлять AI-ключами и ботом.\n  В форме регистрации поле для кода видно на localhost или по адресу /?setup\n`);
     console.log('Провайдеры LLM:', providerStatus().map((p) => `${p.id}${p.configured ? '' : ' (нет ключа)'}`).join(' → '));

@@ -55,7 +55,7 @@ export default function ChatList({ characters, activeId, onSelect, onCreate, onM
       <button className="fab" onClick={onCreate} title="Создать своего персонажа" aria-label="Создать своего персонажа">
         <Plus size={26} strokeWidth={2.4} />
       </button>
-      <div className="sidebar-foot small muted">{theme === 'dark' ? <Moon size={13} /> : <Sun size={13} />} Живой собеседник · {characters.length} {characters.length === 1 ? 'персонаж' : characters.length < 5 ? 'персонажа' : 'персонажей'}</div>
+      <div className="sidebar-foot small muted">{theme === 'dark' ? <Moon size={13} /> : <Sun size={13} />} Живо · {characters.length} {characters.length === 1 ? 'персонаж' : characters.length < 5 ? 'персонажа' : 'персонажей'}</div>
     </aside>
   );
 }

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { UserPlus, LogIn, UserRound, KeyRound, Sun, Moon, Info, Hand, HelpCircle } from 'lucide-react';
 import { api } from './api.js';
-import Avatar from './components/Avatar.jsx';
+import Logo from './components/Logo.jsx';
 import ChatList from './components/ChatList.jsx';
 import ChatView from './components/ChatView.jsx';
 import Profile from './components/Profile.jsx';
@@ -81,7 +81,7 @@ export default function App() {
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('theme', theme); }, [theme]);
   useEffect(() => {
-    document.title = view === 'chat' && ch ? `${ch.persona.name} · Живой собеседник` : 'Живой собеседник — AI-собеседник, который помнит вас';
+    document.title = view === 'chat' && ch ? `${ch.persona.name} · Живо` : 'Живо — AI-собеседник, который помнит вас';
   }, [view, ch?.persona.name]);
   // Гость, который что-то написал: только ему потом есть смысл говорить «прошлый разговор удалён»
   const guestTalked = Boolean(me && !me.user && ch?.messages.some((m) => m.role === 'user'));
@@ -328,8 +328,7 @@ export default function App() {
         <div className="drawer-backdrop" onClick={() => setMenu(false)}>
           <nav className="drawer" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-hero">
-              <Avatar name={ch.persona.name} photo={ch.persona.photo} size={56} />
-              <b>Живой собеседник</b>
+              <Logo size={44} tagline />
               {admin && <span className="small">AI: {system.providers.filter((p) => p.configured).map((p) => p.label).join(' → ') || 'не подключён'}</span>}
             </div>
             <button onClick={() => { setMenu(false); setEditor({ mode: 'new' }); }}><UserPlus size={20} /> Создать персонажа</button>

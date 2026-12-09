@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Heart, Plus, MessageCircle, MapPin, Sparkles, Search, ArrowRight, Brain, BookOpen, Newspaper, SlidersHorizontal, ShieldCheck, Lock, Eraser, Bot, HelpCircle, FilterX, ChevronLeft, ChevronRight } from 'lucide-react';
+import Logo from './Logo.jsx';
 import Avatar from './Avatar.jsx';
 import { photoProps } from '../photo.js';
 import { Faq } from './Help.jsx';
@@ -185,6 +186,7 @@ function Intro({ characters, onOpen }) {
   const start = () => onOpen(c.id);
   return (
     <header className="discover-head intro">
+      <div className="intro-logo"><Logo size={36} /></div>
       <div className="intro-text">
         <h1>AI-собеседник, который помнит вас и живёт своей жизнью</h1>
         <p>Расскажите о себе — {g(c, 'она', 'он')} запомнит. Вернитесь завтра — у {g(c, 'неё', 'него')} будут свои новости.</p>
