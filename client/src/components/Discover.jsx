@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Heart, Plus, MessageCircle, MapPin, Sparkles, Search, ArrowRight, Brain, BookOpen, Newspaper, SlidersHorizontal, ShieldCheck, Lock, Eraser, Bot, HelpCircle, FilterX } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Heart, Plus, MessageCircle, MapPin, Sparkles, Search, ArrowRight, Brain, BookOpen, Newspaper, SlidersHorizontal, ShieldCheck, Lock, Eraser, Bot, HelpCircle, FilterX, ChevronLeft, ChevronRight } from 'lucide-react';
 import Avatar from './Avatar.jsx';
 import { Faq } from './Help.jsx';
 import Footer from './Footer.jsx';
@@ -24,6 +24,10 @@ export const VIBES = [
   { id: 'city', emoji: '🏙️', label: 'Что в городе?', draft: 'Что интересного сейчас происходит в городе?',
     score: (c) => (c.city ? 1 : 0) + c.msgCount * 0.01 },
 ];
+
+const HERO_MS = 9000;
+// Фильтры и сортировка нужны, только когда есть из чего выбирать
+const FILTERS_FROM = 4;
 
 const SORTS = { recent: 'Недавние', popular: 'Больше сообщений', close: 'Ближе всего', new: 'Новые' };
 
@@ -51,16 +55,30 @@ function Hero({ characters, onOpen, onCreate }) {
     return s.slice(0, 5);
   }, [characters, onOpen, onCreate]);
   const [i, setI] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const [took, setTook] = useState(false); // человек сам листал — больше не перелистываем за него
+  // Автопрокрутка только там, где есть наведение мышью (на телефоне её не остановить),
+  // не чаще раза в 9 секунд и без неё при «уменьшении движения» в системе
+  const auto = useMemo(() => window.matchMedia('(hover: hover) and (pointer: fine)').matches && !window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
+  const playing = auto && !took && !hover && !focus && slides.length > 1;
   useEffect(() => {
-    if (paused || slides.length < 2) return;
-    const t = setInterval(() => setI((x) => (x + 1) % slides.length), 6000);
+    if (!playing) return;
+    const t = setInterval(() => { if (!document.hidden) setI((x) => (x + 1) % slides.length); }, HERO_MS);
     return () => clearInterval(t);
-  }, [paused, slides.length]);
+  }, [playing, slides.length, i]);
+  const go = (k) => { setTook(true); setI((k + slides.length) % slides.length); };
+  const touch = useRef(null);
   const cur = slides[i % slides.length];
   return (
-    <section className="hero" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
-      <div key={cur.key} className="hero-slide anim">
+    <section
+      className="hero sec-hero" aria-roledescription="карусель" aria-label="Главное сейчас"
+      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+      onTouchStart={(e) => { touch.current = e.touches[0].clientX; }}
+      onTouchEnd={(e) => { const dx = e.changedTouches[0].clientX - (touch.current ?? 0); if (Math.abs(dx) > 40) go(i + (dx < 0 ? 1 : -1)); touch.current = null; }}
+    >
+      <div key={cur.key} className="hero-slide anim" aria-live={playing ? 'off' : 'polite'}>
         <div className="hero-text">
           <span className="hero-kicker">{cur.kicker}</span>
           <h1>{cur.title}</h1>
@@ -70,8 +88,16 @@ function Hero({ characters, onOpen, onCreate }) {
         {cur.photo ? <img className="hero-photo" src={cur.photo} alt={cur.name} /> : <div className="hero-photo hero-plus"><Plus size={96} strokeWidth={1.4} /></div>}
       </div>
       {slides.length > 1 && (
-        <div className="hero-dots">
-          {slides.map((s, k) => <button key={s.key} className={k === i % slides.length ? 'on' : ''} onClick={() => setI(k)} aria-label={`Слайд ${k + 1}`} />)}
+        <div className="hero-nav">
+          <button className="hero-arrow" onClick={() => go(i - 1)} aria-label="Предыдущий слайд"><ChevronLeft size={20} /></button>
+          <div className="hero-dots">
+            {slides.map((sl, k) => (
+              <button key={sl.key} className={k === i % slides.length ? 'on' : ''} onClick={() => go(k)} aria-label={`Слайд ${k + 1} из ${slides.length}`} aria-current={k === i % slides.length}>
+                <span style={k === i % slides.length && playing ? { '--hero-ms': HERO_MS + 'ms' } : undefined} className={k === i % slides.length && playing ? 'run' : ''} />
+              </button>
+            ))}
+          </div>
+          <button className="hero-arrow" onClick={() => go(i + 1)} aria-label="Следующий слайд"><ChevronRight size={20} /></button>
         </div>
       )}
     </section>
@@ -116,7 +142,7 @@ function HowItWorks({ characters, onOpen }) {
     { Ico: SlidersHorizontal, title: 'Подстраивается', text: 'Попросите короче или серьёзнее — стиль изменится, а характер останется прежним.', tab: 'adapt', cta: 'Адаптация' },
   ];
   return (
-    <section>
+    <section className="sec-how">
       <div className="section-row"><h3>Чем {c.shortName} отличается от чат-бота</h3></div>
       <div className="how">
         {items.map(({ Ico, title, text, tab, cta }) => (
@@ -159,7 +185,8 @@ function Card({ c, fav, onFav, onOpen }) {
         {c.untold > 0 && <span className="badge-new card-new">Новое: {c.untold}</span>}
         <div className="card-over">
           <b>{c.shortName}, {c.age}</b>
-          <span className="small">{c.occupation.split(/[;,]/)[0]} · {c.city}</span>
+          <span className="small card-job" title={c.occupation}>{c.occupation.split(/[;,]/)[0]}</span>
+          <span className="small card-city"><MapPin size={12} /> {c.city}</span>
         </div>
       </div>
       <div className="card-body">
@@ -175,7 +202,7 @@ function Card({ c, fav, onFav, onOpen }) {
   );
 }
 
-export default function Discover({ characters, onOpen, onCreate, guest, onRegister, onHelp, onChats, onAccount }) {
+export default function Discover({ characters, onOpen, onCreate, guest, onRegister, onHelp, onChats, onAccount, onTelegram }) {
   const [fav, toggleFav] = useFavorites();
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('recent');
@@ -189,8 +216,12 @@ export default function Discover({ characters, onOpen, onCreate, guest, onRegist
     all: () => true, fav: (c) => fav.includes(c.id), fresh: (c) => c.untold > 0, builtin: (c) => c.builtin, mine: (c) => !c.builtin,
     f: (c) => c.gender !== 'm', m: (c) => c.gender === 'm',
   };
+  const many = characters.length >= FILTERS_FROM;
+  // Пустые фильтры не показываем: только те, под которые кто-то подходит (и выбранный сейчас)
+  const match = (k) => characters.filter(k.startsWith('city:') ? (c) => c.city === k.slice(5) : test[k]).length;
+  const shownFilters = filters.filter(([k]) => k === 'all' || k === filter || (match(k) > 0 && match(k) < characters.length));
   const list = characters
-    .filter(filter.startsWith('city:') ? (c) => c.city === filter.slice(5) : test[filter])
+    .filter(!many ? test.all : filter.startsWith('city:') ? (c) => c.city === filter.slice(5) : test[filter])
     .filter((c) => !q || [c.name, c.occupation, c.city, ...c.interests].join(' ').toLowerCase().includes(q.toLowerCase()))
     .sort({
       recent: () => 0,
@@ -217,16 +248,20 @@ export default function Discover({ characters, onOpen, onCreate, guest, onRegist
         <VibePicker characters={characters} onOpen={onOpen} />
         <HowItWorks characters={characters} onOpen={onOpen} />
 
-        <section>
+        <section className="sec-chars">
           <div className="section-row">
             <h3>Персонажи</h3>
-            <select value={sort} onChange={(e) => setSort(e.target.value)} className="sort" aria-label="Сортировка">
-              {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
+            {many && (
+              <select value={sort} onChange={(e) => setSort(e.target.value)} className="sort" aria-label="Сортировка">
+                {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            )}
           </div>
-          <div className="chips">
-            {filters.map(([k, label, Ico]) => <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{Ico && <Ico size={14} />}{label}</button>)}
-          </div>
+          {many && (
+            <div className="chips">
+              {shownFilters.map(([k, label, Ico]) => <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{Ico && <Ico size={14} />}{label}</button>)}
+            </div>
+          )}
           <div className="cards">
             <button className="card card-create" onClick={onCreate}>
               <span className="card-create-plus"><Plus size={30} /></span>
@@ -250,7 +285,7 @@ export default function Discover({ characters, onOpen, onCreate, guest, onRegist
           <Faq />
         </section>
       </div>
-      <Footer onChats={onChats} onCreate={onCreate} onHelp={onHelp} onAccount={onAccount} guest={guest} onRegister={onRegister} characters={characters.length} />
+      <Footer onChats={onChats} onCreate={onCreate} onHelp={onHelp} onAccount={onAccount} onTelegram={onTelegram} guest={guest} onRegister={onRegister} characters={characters.length} />
     </main>
   );
 }

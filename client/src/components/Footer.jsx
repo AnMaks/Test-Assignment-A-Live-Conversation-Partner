@@ -5,7 +5,7 @@ import { Compass, MessageCircle, Plus, HelpCircle, Sparkles, ShieldCheck, Send, 
 
 const scrollTo = (sel) => document.querySelector(sel)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-export default function Footer({ onChats, onCreate, onHelp, onAccount, guest, onRegister, characters = 0 }) {
+export default function Footer({ onChats, onCreate, onHelp, onAccount, onTelegram, guest, onRegister, characters = 0 }) {
   const year = new Date().getFullYear();
   const col = (title, items) => (
     <nav className="footer-col" aria-label={title}>
@@ -37,8 +37,8 @@ export default function Footer({ onChats, onCreate, onHelp, onAccount, guest, on
           [HelpCircle, 'Вся помощь', onHelp],
         ])}
         {col('Аккаунт', [
-          guest ? [LogIn, 'Войти', onAccount] : [UserRound, 'Мой аккаунт', onAccount],
-          [Send, 'Telegram-бот', onAccount],
+          guest ? [LogIn, 'Войти или создать аккаунт', onAccount] : [UserRound, 'Мой аккаунт', onAccount],
+          [Send, guest ? 'Писать из Telegram' : 'Привязать Telegram', onTelegram],
         ])}
       </div>
       <div className="footer-bottom">

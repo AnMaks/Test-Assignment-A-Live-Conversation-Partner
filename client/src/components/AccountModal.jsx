@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, Send, KeyRound, LogOut } from 'lucide-react';
 import { api } from '../api.js';
 import Avatar from './Avatar.jsx';
+import { ask } from './Confirm.jsx';
 
 /** Аккаунт: имя, пароль, привязка Telegram, (для администратора) токен бота, выход. */
-export default function AccountModal({ me, setMe, onClose, onLogout, onResetAll, onSettings, toast }) {
+export default function AccountModal({ me, setMe, onClose, onLogout, onResetAll, onSettings, toast, focus }) {
+  const tgRef = useRef(null);
+  // Открыли из ссылки «Telegram-бот» — сразу показываем раздел Telegram
+  useEffect(() => { if (focus === 'telegram') tgRef.current?.scrollIntoView({ block: 'center' }); }, [focus]);
   const { user, telegram: tg } = me;
   const [name, setName] = useState(user.name);
   const [link, setLink] = useState(null); // { code, url, username, expiresAt }
@@ -25,7 +29,7 @@ export default function AccountModal({ me, setMe, onClose, onLogout, onResetAll,
   };
   const saveName = () => run('name', async () => { setMe(await api.updateMe({ name })); toast('Имя сохранено'); });
   const getLink = () => run('link', async () => setLink(await api.telegramLink()));
-  const unlink = () => run('unlink', async () => { if (confirm('Отвязать Telegram? Переписка останется на сайте.')) setMe(await api.telegramUnlink()); });
+  const unlink = () => run('unlink', async () => { if (await ask({ title: 'Отвязать Telegram?', text: 'Бот перестанет отвечать вам в Telegram. Переписка останется на сайте.', ok: 'Отвязать' })) setMe(await api.telegramUnlink()); });
   const saveToken = (value) => run('token', async () => {
     const r = await api.telegramToken(value);
     setMe(r); setToken('');
@@ -60,7 +64,7 @@ export default function AccountModal({ me, setMe, onClose, onLogout, onResetAll,
             </div>
           </label>
 
-          <section className="tg-box">
+          <section className={`tg-box ${focus === 'telegram' ? 'focus' : ''}`} ref={tgRef}>
             <div className="tg-head">
               <span className="tg-logo"><Send size={20} /></span>
               <div className="grow"><b>Telegram</b><div className="small muted">Пишите персонажам из Telegram — переписка общая с сайтом</div></div>
