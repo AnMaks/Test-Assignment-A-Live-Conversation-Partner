@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { UserPlus, LogIn, UserRound, KeyRound, Sun, Moon, Info, Hand, HelpCircle } from 'lucide-react';
 import { api } from './api.js';
 import Avatar from './components/Avatar.jsx';
 import ChatList from './components/ChatList.jsx';
@@ -10,6 +11,8 @@ import Discover from './components/Discover.jsx';
 import NavRail from './components/NavRail.jsx';
 import AuthScreen from './components/AuthScreen.jsx';
 import AccountModal from './components/AccountModal.jsx';
+import HelpModal from './components/Help.jsx';
+import Welcome, { WELCOMED_KEY } from './components/Welcome.jsx';
 
 function useMedia(q) {
   const [m, setM] = useState(() => window.matchMedia(q).matches);
@@ -36,6 +39,8 @@ const HASH = location.hash.slice(1);
 const OPEN = new URLSearchParams(location.search).get('open');
 const PROFILE_TABS = ['mood', 'memory', 'stories', 'news', 'adapt'];
 const START_VIEW = HASH === 'discover' || (!HASH && !OPEN) ? 'discover' : 'chat';
+// Знакомство показываем один раз, на стартовом экране (не при переходе по ссылке на конкретный экран)
+const SHOW_WELCOME = HASH === 'welcome' || (START_VIEW === 'discover' && !HASH && !localStorage.getItem(WELCOMED_KEY) && !new URLSearchParams(location.search).has('nowelcome'));
 
 export default function App() {
   const [characters, setCharacters] = useState([]);
@@ -57,6 +62,8 @@ export default function App() {
   const [account, setAccount] = useState(HASH === 'account');
   const [view, setView] = useState(START_VIEW); // 'discover' — каталог, 'chat' — переписка
   const [newsDraft, setNewsDraft] = useState(null);
+  const [help, setHelp] = useState(HASH === 'help');
+  const [welcome, setWelcome] = useState(SHOW_WELCOME);
   const [theme, setTheme] = useState(() => new URLSearchParams(location.search).get('theme') || localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   const narrow = useMedia('(max-width: 760px)');
   const wide = useMedia('(min-width: 1180px)');
@@ -260,7 +267,7 @@ export default function App() {
     <div className={`app ${narrow ? 'narrow' : ''} ${wide ? 'wide' : ''} view-${mobileView} screen-${view}`}>
       {guest && !fatal && (
         <div className="banner guest">
-          <span>👋 Вы в гостевом режиме: можно общаться, но <b>переписка не сохранится</b>{narrow ? '' : ' после закрытия браузера'}.</span>
+          <span><Hand size={15} className="inline-ico" /> Вы в гостевом режиме: можно общаться, но <b>переписка не сохранится</b>{narrow ? '' : ' после закрытия браузера'}.</span>
           <button className="banner-btn" onClick={() => openAuth('register')}>Сохранить — создать аккаунт</button>
           <button className="link" onClick={() => openAuth('login')}>Войти</button>
         </div>
@@ -275,9 +282,9 @@ export default function App() {
       <div className="layout">
         {!narrow && (
           <NavRail view={view} onView={onView} onCreate={() => setEditor({ mode: 'new' })} onSettings={admin ? () => setSettings(true) : null}
-            theme={theme} onTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} unread={unreadTotal} user={me?.user} onAccount={onAccount} />
+            theme={theme} onTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} unread={unreadTotal} user={me?.user} onAccount={onAccount} onHelp={() => setHelp(true)} />
         )}
-        {view === 'discover' && <Discover characters={characters} onOpen={onOpen} onCreate={() => setEditor({ mode: 'new' })} />}
+        {view === 'discover' && <Discover characters={characters} onOpen={onOpen} onCreate={() => setEditor({ mode: 'new' })} guest={guest} onRegister={() => openAuth('register')} onHelp={() => setHelp(true)} />}
         {view === 'chat' && (!narrow || mobileView === 'list') && (
           <ChatList
             characters={characters} activeId={narrow ? null : id} typingId={pending?.kind === 'reply' || pending?.kind === 'open' ? pending.id : null} theme={theme}
@@ -291,6 +298,7 @@ export default function App() {
             onSend={onSend} onRate={onRate} onRetry={onRetry} onStyle={onStyle} onSkip={onSkip}
             newsDraft={newsDraft} clearNewsDraft={() => setNewsDraft(null)}
             onBack={() => setMobileView('list')} onProfile={openProfile}
+            guest={guest} onRegister={() => openAuth('register')}
           />
         )}
         {view === 'chat' && showProfile && (
@@ -316,11 +324,12 @@ export default function App() {
               <b>Живой собеседник</b>
               <span className="small">AI: {system.providers.filter((p) => p.configured).map((p) => p.label).join(' → ') || 'не настроен'}</span>
             </div>
-            <button onClick={() => { setMenu(false); setEditor({ mode: 'new' }); }}>👤 Создать персонажа</button>
-            <button onClick={() => { setMenu(false); onAccount(); }}>{guest ? '🔐 Войти или создать аккаунт' : '👤 Аккаунт и Telegram'}</button>
-            {admin && <button onClick={() => { setMenu(false); setSettings(true); }}>🔑 Настройки AI (API-ключи)</button>}
-            <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? '☀️ Светлая тема' : '🌙 Тёмная тема'}</button>
-            <button onClick={() => { setMenu(false); openProfile(); }}>ℹ️ Профиль: {ch.persona.shortName}</button>
+            <button onClick={() => { setMenu(false); setEditor({ mode: 'new' }); }}><UserPlus size={20} /> Создать персонажа</button>
+            <button onClick={() => { setMenu(false); onAccount(); }}>{guest ? <><LogIn size={20} /> Войти или создать аккаунт</> : <><UserRound size={20} /> Аккаунт и Telegram</>}</button>
+            {admin && <button onClick={() => { setMenu(false); setSettings(true); }}><KeyRound size={20} /> Настройки AI (API-ключи)</button>}
+            <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <><Sun size={20} /> Светлая тема</> : <><Moon size={20} /> Тёмная тема</>}</button>
+            <button onClick={() => { setMenu(false); openProfile(); }}><Info size={20} /> Профиль: {ch.persona.shortName}</button>
+            <button onClick={() => { setMenu(false); setHelp(true); }}><HelpCircle size={20} /> Помощь и частые вопросы</button>
             <div className="drawer-foot small muted">Прототип: персонаж с характером, настроением, памятью, своими историями и реальными новостями города.</div>
           </nav>
         </div>
@@ -332,6 +341,8 @@ export default function App() {
           onClose={() => setEditor(null)} onSaved={onSaved} toast={toast}
         />
       )}
+      {help && <HelpModal onClose={() => setHelp(false)} guest={guest} onRegister={() => { setHelp(false); openAuth('register'); }} onRestartTour={() => { setHelp(false); setView('discover'); setWelcome(true); }} />}
+      {welcome && characters.length > 0 && <Welcome characters={characters} initialName={me?.user?.name} onOpen={onOpen} onCreate={() => setEditor({ mode: 'new' })} onClose={() => setWelcome(false)} />}
       {auth && <AuthScreen overlay firstRun={!auth.hasUsers} mode={auth.mode} reason={auth.reason} onDone={onAuthDone} onClose={() => setAuth(null)} />}
       {account && me?.user && (
         <AccountModal

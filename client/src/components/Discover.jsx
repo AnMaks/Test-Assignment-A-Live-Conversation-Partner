@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Heart, Plus, MessageCircle, MapPin, Sparkles, Search, ArrowRight, Brain, BookOpen, Newspaper, SlidersHorizontal, ShieldCheck, Lock, Eraser, Bot, HelpCircle, FilterX } from 'lucide-react';
 import Avatar from './Avatar.jsx';
+import { Faq } from './Help.jsx';
 
 // «Обзор» — каталог персонажей. Приёмы взяты у похожих сервисов (см. docs/redesign-research.md):
 // баннер-карусель, подбор по настроению, чипы фильтров и портретные карточки.
@@ -9,7 +11,7 @@ const msgs = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'сообщение
 const g = (c, f, m) => (c.gender === 'm' ? m : f);
 
 // Подбор собеседника по вашему настроению: какой персонаж сейчас подойдёт и с чего начать
-const VIBES = [
+export const VIBES = [
   { id: 'chat', emoji: '😊', label: 'Хочу поболтать', draft: 'Привет! Как проходит твой день?',
     score: (c) => ({ excited: 3, happy: 3, calm: 1 }[c.mood.id] || 0) + (c.temperament === 'cheerful' || c.temperament === 'energetic' ? 1 : 0) },
   { id: 'sad', emoji: '😔', label: 'Грустно', draft: 'Мне сегодня грустновато. Поговоришь со мной?',
@@ -62,9 +64,9 @@ function Hero({ characters, onOpen, onCreate }) {
           <span className="hero-kicker">{cur.kicker}</span>
           <h1>{cur.title}</h1>
           <p>{cur.text}</p>
-          <button className="btn grad" onClick={cur.act}>{cur.cta} →</button>
+          <button className="btn grad" onClick={cur.act}>{cur.cta} <ArrowRight size={17} /></button>
         </div>
-        {cur.photo ? <img className="hero-photo" src={cur.photo} alt={cur.name} /> : <div className="hero-photo hero-plus">＋</div>}
+        {cur.photo ? <img className="hero-photo" src={cur.photo} alt={cur.name} /> : <div className="hero-photo hero-plus"><Plus size={96} strokeWidth={1.4} /></div>}
       </div>
       {slides.length > 1 && (
         <div className="hero-dots">
@@ -102,6 +104,49 @@ function VibePicker({ characters, onOpen }) {
   );
 }
 
+/** «Как это устроено» (идея блока «What makes Replika special»): каждая плитка ведёт туда, где это видно. */
+function HowItWorks({ characters, onOpen }) {
+  const c = characters.find((x) => x.id === 'vera') || characters[0];
+  if (!c) return null;
+  const items = [
+    { Ico: Brain, title: 'Помнит вас', text: 'Имя, работу, питомца — всё, что вы рассказали. Запомненное видно и стирается одной кнопкой.', tab: 'memory', cta: 'Что помнит' },
+    { Ico: BookOpen, title: 'Живёт своей жизнью', text: 'Между разговорами у персонажа случаются события, и он сам о них рассказывает.', tab: 'stories', cta: 'Хроника' },
+    { Ico: Newspaper, title: 'Настоящие новости', text: 'Обсуждает свежие новости своего города, всегда со ссылкой на источник.', tab: 'news', cta: 'Новости' },
+    { Ico: SlidersHorizontal, title: 'Подстраивается', text: 'Попросите короче или серьёзнее — стиль изменится, а характер останется прежним.', tab: 'adapt', cta: 'Адаптация' },
+  ];
+  return (
+    <section>
+      <div className="section-row"><h3>Чем {c.shortName} отличается от чат-бота</h3></div>
+      <div className="how">
+        {items.map(({ Ico, title, text, tab, cta }) => (
+          <button key={tab} className="how-item" onClick={() => onOpen(c.id, { tab })}>
+            <span className="how-ico"><Ico size={22} /></span>
+            <b>{title}</b>
+            <span className="small muted">{text}</span>
+            <span className="how-cta small">{cta} <ArrowRight size={14} /></span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** «Ваши данные» (как «Privacy by default» у Kindroid): коротко и честно, что где хранится. */
+function Trust({ guest, onRegister }) {
+  const items = [
+    [Lock, guest ? 'Сейчас вы гость: переписка живёт только в памяти сервера и исчезнет, когда вы закроете браузер.' : 'Переписка хранится только на этом сервере, в вашем аккаунте. Пароль — в виде хэша.'],
+    [Eraser, 'Память, настроение, истории и весь чат можно сбросить в профиле персонажа в любой момент.'],
+    [Bot, 'Персонажи — это AI: истории из их жизни — вымысел и помечены в чате, а новости — настоящие, с источником.'],
+  ];
+  return (
+    <section className="trust">
+      <div className="trust-head"><ShieldCheck size={22} /><h3>Ваши данные под контролем</h3></div>
+      <ul>{items.map(([Ico, t]) => <li key={t}><Ico size={17} /><span>{t}</span></li>)}</ul>
+      {guest && <button className="btn grad" onClick={onRegister}>Сохранить переписку — создать аккаунт</button>}
+    </section>
+  );
+}
+
 function Card({ c, fav, onFav, onOpen }) {
   return (
     <article className="card" onClick={() => onOpen(c.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onOpen(c.id)}>
@@ -109,7 +154,7 @@ function Card({ c, fav, onFav, onOpen }) {
         {c.photo ? <img src={c.photo} alt={c.name} loading="lazy" /> : <Avatar name={c.name} size={120} />}
         <span className="card-shade" />
         <span className="card-mood" title="настроение сейчас">{c.mood.emoji} {c.mood.label}</span>
-        <button className={`card-fav ${fav ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); onFav(c.id); }} aria-label={fav ? 'Убрать из избранного' : 'В избранное'} title={fav ? 'Убрать из избранного' : 'В избранное'}>{fav ? '♥' : '♡'}</button>
+        <button className={`card-fav ${fav ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); onFav(c.id); }} aria-label={fav ? 'Убрать из избранного' : 'В избранное'} title={fav ? 'Убрать из избранного' : 'В избранное'}><Heart size={18} fill={fav ? 'currentColor' : 'none'} /></button>
         {c.untold > 0 && <span className="badge-new card-new">Новое: {c.untold}</span>}
         <div className="card-over">
           <b>{c.shortName}, {c.age}</b>
@@ -120,7 +165,7 @@ function Card({ c, fav, onFav, onOpen }) {
         <p className="card-tagline">{c.bio || c.traits.join(', ')}</p>
         <div className="card-tags">{c.interests.slice(0, 3).map((t) => <span key={t} className="chip-sm">{t}</span>)}</div>
         <div className="card-foot">
-          <span className="small muted" title="Сообщений в переписке">💬 {msgs(c.msgCount)}</span>
+          <span className="small muted" title="Сообщений в переписке"><MessageCircle size={13} /> {msgs(c.msgCount)}</span>
           <span className="small muted" title={`Близость: ${c.closeness.points} очков`}>{c.closeness.emoji} {c.closeness.label}</span>
         </div>
         <button className="btn grad card-cta" onClick={(e) => { e.stopPropagation(); onOpen(c.id); }}>Написать</button>
@@ -129,15 +174,15 @@ function Card({ c, fav, onFav, onOpen }) {
   );
 }
 
-export default function Discover({ characters, onOpen, onCreate }) {
+export default function Discover({ characters, onOpen, onCreate, guest, onRegister, onHelp }) {
   const [fav, toggleFav] = useFavorites();
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('recent');
   const [q, setQ] = useState('');
   const cities = [...new Set(characters.map((c) => c.city))];
   const filters = [
-    ['all', 'Все'], ['fav', '♥ Избранное'], ['fresh', '✨ С новостями'], ['builtin', 'Встроенные'], ['mine', 'Мои'], ['f', 'Женщины'], ['m', 'Мужчины'],
-    ...(cities.length > 1 ? cities.map((c) => ['city:' + c, '📍 ' + c]) : []),
+    ['all', 'Все'], ['fav', 'Избранное', Heart], ['fresh', 'С новостями', Sparkles], ['builtin', 'Встроенные'], ['mine', 'Мои'], ['f', 'Женщины'], ['m', 'Мужчины'],
+    ...(cities.length > 1 ? cities.map((c) => ['city:' + c, c, MapPin]) : []),
   ];
   const test = {
     all: () => true, fav: (c) => fav.includes(c.id), fresh: (c) => c.untold > 0, builtin: (c) => c.builtin, mine: (c) => !c.builtin,
@@ -162,13 +207,14 @@ export default function Discover({ characters, onOpen, onCreate }) {
             <span className="small muted">Собеседники с характером, настроением, памятью и своей жизнью</span>
           </div>
           <label className="search discover-search">
-            <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2" fill="none" /><path d="M20 20l-4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+            <Search size={18} />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Имя, профессия, интерес" />
           </label>
         </header>
 
         <Hero characters={characters} onOpen={onOpen} onCreate={onCreate} />
         <VibePicker characters={characters} onOpen={onOpen} />
+        <HowItWorks characters={characters} onOpen={onOpen} />
 
         <section>
           <div className="section-row">
@@ -178,17 +224,29 @@ export default function Discover({ characters, onOpen, onCreate }) {
             </select>
           </div>
           <div className="chips">
-            {filters.map(([k, label]) => <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{label}</button>)}
+            {filters.map(([k, label, Ico]) => <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{Ico && <Ico size={14} />}{label}</button>)}
           </div>
           <div className="cards">
             <button className="card card-create" onClick={onCreate}>
-              <span className="card-create-plus">＋</span>
+              <span className="card-create-plus"><Plus size={30} /></span>
               <b>Создать персонажа</b>
               <span className="small">Опишите в двух словах, а AI заполнит анкету и придумает истории</span>
             </button>
             {list.map((c) => <Card key={c.id} c={c} fav={fav.includes(c.id)} onFav={toggleFav} onOpen={onOpen} />)}
           </div>
-          {list.length === 0 && <p className="muted small">Под фильтр никто не подошёл.</p>}
+          {list.length === 0 && (
+            <div className="empty-state">
+              <span className="muted">Под {q ? 'поиск' : 'фильтр'} никто не подошёл.</span>
+              <button className="btn" onClick={() => { setFilter('all'); setQ(''); }}><FilterX size={16} /> Показать всех</button>
+            </div>
+          )}
+        </section>
+
+        <Trust guest={guest} onRegister={onRegister} />
+
+        <section className="faq-section">
+          <div className="section-row"><h3>Частые вопросы</h3><button className="link" onClick={onHelp}><HelpCircle size={16} /> Вся помощь</button></div>
+          <Faq />
         </section>
       </div>
     </main>

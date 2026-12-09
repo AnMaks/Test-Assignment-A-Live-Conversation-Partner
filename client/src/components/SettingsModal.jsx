@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { X, ChevronUp, ChevronDown, ExternalLink } from 'lucide-react';
 import { api } from '../api.js';
 
 const HELP = {
@@ -74,7 +75,7 @@ export default function SettingsModal({ onClose, onSaved, system, onToggleFailur
     <div className="modal-backdrop" onClick={saving ? undefined : onClose}>
       <div className="modal settings" onClick={(e) => e.stopPropagation()}>
         <header className="modal-head">
-          <button className="icon-btn" onClick={onClose} aria-label="Закрыть">✕</button>
+          <button className="icon-btn" onClick={onClose} aria-label="Закрыть"><X size={22} /></button>
           <b>Настройки AI</b>
           <span className="grow" />
           <button className="btn primary" onClick={save} disabled={saving || !order.length}>{saving ? 'Сохраняю…' : 'Сохранить'}</button>
@@ -95,9 +96,9 @@ export default function SettingsModal({ onClose, onSaved, system, onToggleFailur
                     <b>{on ? `${order.indexOf(id) + 1}. ` : ''}{p.label}</b>
                     <span className={`pill ${p.configured ? 'ok' : 'bad'}`}>{p.offline ? 'всегда готов' : p.configured ? 'настроен' : p.keyOptional ? 'нужен адрес и модель' : 'нет ключа'}</span>
                     <span className="grow" />
-                    {on && <><button className="icon-btn" onClick={() => move(id, -1)} title="Выше">▲</button><button className="icon-btn" onClick={() => move(id, 1)} title="Ниже">▼</button></>}
+                    {on && <><button className="icon-btn" onClick={() => move(id, -1)} title="Выше" aria-label="Выше"><ChevronUp size={18} /></button><button className="icon-btn" onClick={() => move(id, 1)} title="Ниже" aria-label="Ниже"><ChevronDown size={18} /></button></>}
                   </div>
-                  <div className="small muted">{HELP[id]} {p.keyUrl && <a href={p.keyUrl} target="_blank" rel="noreferrer">Получить ключ ↗</a>}</div>
+                  <div className="small muted">{HELP[id]} {p.keyUrl && <a href={p.keyUrl} target="_blank" rel="noreferrer">Получить ключ <ExternalLink size={12} className="inline-ico" /></a>}</div>
                   {!p.offline && (
                     <div className="prov-fields">
                       {id === 'custom' && (

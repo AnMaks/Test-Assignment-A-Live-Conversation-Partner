@@ -178,7 +178,8 @@ h4 { margin: 18px 0 8px; font-size: 14px; color: var(--accent); font-weight: 600
 :root[data-theme='dark'] .msg-row.out .tag { color: #fff; background: #ffffff22; }
 .bubble > .tag { display: table; }
 .news-ref { font-weight: 500; margin: 0 2px; }
-.news-ref::before { content: '📰 '; }
+.news-ref { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 8px; background: color-mix(in srgb, var(--news) 12%, transparent); color: var(--news); font-size: 0.93em; }
+.news-ref::before { content: ''; width: 12px; height: 12px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'/%3E%3C/svg%3E") center / contain no-repeat; }
 .link-preview { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 2px; padding: 4px 8px 6px 10px; border-left: 3px solid var(--news); border-radius: 4px 8px 8px 4px; background: color-mix(in srgb, var(--news) 10%, transparent); color: var(--text); white-space: normal; text-decoration: none !important; }
 .link-preview:hover { background: color-mix(in srgb, var(--news) 18%, transparent); }
 .lp-site { color: var(--news); font-weight: 600; font-size: 13.5px; }
@@ -367,8 +368,8 @@ h4 { margin: 18px 0 8px; font-size: 14px; color: var(--accent); font-weight: 600
    Приёмы подсмотрены у похожих сервисов — см. docs/redesign-research.md
    ===================================================================== */
 :root {
-  --grad: linear-gradient(135deg, #3390ec 0%, #7c5cf0 55%, #e0569f 100%);
-  --grad-soft: linear-gradient(135deg, color-mix(in srgb, #3390ec 14%, transparent), color-mix(in srgb, #e0569f 14%, transparent));
+  --grad: linear-gradient(135deg, #5b7cfa 0%, #7c5cf0 55%, #e0569f 100%);
+  --grad-soft: linear-gradient(135deg, color-mix(in srgb, #5b7cfa 14%, transparent), color-mix(in srgb, #e0569f 14%, transparent));
   --card: #ffffff;
   --page: #f1f3f7;
 }
@@ -557,3 +558,214 @@ h4 { margin: 18px 0 8px; font-size: 14px; color: var(--accent); font-weight: 600
 .auth-card .auth-tabs { margin-right: 34px; }
 .muted-link { color: var(--muted); font-weight: 400; }
 .rail-login { color: var(--accent); }
+
+/* ---------- Полировка: иконки Lucide, единый акцент, плавность ----------
+   Приёмы взяты у Telegram Web и каталогов собеседников (см. docs/redesign-research.md):
+   одна акцентная гамма, иконки одной толщины, мягкие переходы экранов и модалок. */
+:root {
+  --accent: #7353e5;
+  --accent-hover: #6343d6;
+  --active: #7353e5;
+  --out: #ebe5ff;
+  --out-meta: #7353e5;
+  --wall-1: #dcd6fb;
+  --wall-2: #c6d2f6;
+  --wall-3: #f6d9ea;
+  --wall-4: #d3c9f5;
+  --pattern-opacity: 0.1;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+:root[data-theme='dark'] { --accent: #9a86f0; --accent-hover: #8a74ea; --active: #7c5cf0; --out: #6a4fd8; }
+
+svg.lucide { flex-shrink: 0; display: block; }
+svg.lucide.inline-ico { display: inline-block; vertical-align: -3px; }
+.btn, .link, .src-link { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.link { gap: 5px; }
+.btn, .icon-btn, .chip, .chips button, .rail-item, .drawer > button, .suggest button, .vibe-opts button, .send, .bot-btn, .fab, .card-fav, .reactions button {
+  transition: background 0.18s var(--ease), color 0.18s var(--ease), transform 0.18s var(--ease), box-shadow 0.18s var(--ease), border-color 0.18s, opacity 0.18s;
+}
+.icon-btn { color: var(--muted); }
+.icon-btn:hover:not(:disabled) { color: var(--text); }
+.icon-btn:active:not(:disabled), .rail-item:active, .card-fav:active, .send:active:not(:disabled) { transform: scale(0.92); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
+
+/* Шапка чата: «Прошёл день» — обычная иконка, без цветного квадрата эмодзи */
+.chat-head .icon-btn:hover:not(:disabled) { color: var(--accent); }
+
+/* Активный чат в списке — в гамме бренда */
+.chat-item.active { background: var(--grad); box-shadow: 0 4px 14px color-mix(in srgb, #7c5cf0 28%, transparent); }
+.chat-item:not(.active):hover { background: var(--hover); }
+.chat-item-time { display: inline-flex; align-items: center; gap: 3px; }
+.ticks { display: inline-flex; letter-spacing: 0; margin-right: 0; }
+.sidebar-foot { display: flex; align-items: center; gap: 6px; }
+
+/* Даты не «прилипают» поверх текста сообщений */
+.date-sep, .service-msg { position: static; }
+.date-sep { margin: 14px 0 8px; }
+
+/* Плашки внутри пузыря: иконка и текст на одной линии */
+.tag { display: inline-flex; align-items: center; gap: 4px; }
+.bubble > .tag { display: flex; width: max-content; max-width: 100%; }
+.fact-note { display: flex; align-items: flex-start; gap: 5px; }
+.fact-note svg { margin-top: 1px; }
+.lp-site, .lp-date { display: inline-flex; align-items: center; gap: 5px; }
+.bubble-meta .rated { color: var(--accent); }
+.via-tg { display: inline-flex; color: #29a9eb; }
+.reactions { gap: 2px; padding: 3px; border-radius: 18px; animation: pop 0.15s var(--ease); }
+.reactions button { width: 30px; height: 28px; border-radius: 14px; display: grid; place-items: center; }
+.reactions button:hover { transform: translateY(-1px); }
+.fail-note button { display: inline-flex; align-items: center; gap: 5px; }
+.why { animation: pop 0.18s var(--ease); }
+
+/* Поле ввода */
+.send { color: var(--accent); }
+.send:not(:disabled) { background: var(--grad); color: #fff; }
+.send:disabled { opacity: 0.7; }
+.composer textarea { transition: box-shadow 0.18s; }
+.bot-menu button { align-items: baseline; }
+.bot-menu button span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Панель навигации */
+.rail-ico { position: relative; display: grid; place-items: center; height: 26px; }
+.rail-badge { top: -7px; right: -12px; box-shadow: 0 0 0 2px var(--bg); }
+.rail-tg { top: -3px; right: -5px; width: 15px; height: 15px; box-shadow: 0 0 0 2px var(--bg); }
+.bottom-nav .rail-tg { right: -5px; }
+.rail-item.on .rail-ico { transform: translateY(-1px); }
+
+/* Меню (☰) */
+.drawer > button { display: flex; align-items: center; gap: 16px; padding: 12px 20px; }
+.drawer > button svg { color: var(--muted); }
+.drawer > button:hover svg { color: var(--accent); }
+.drawer-hero { background: var(--grad); }
+
+/* Профиль */
+.info-ico { width: 24px; display: grid; place-items: center; color: var(--muted); opacity: 1; }
+.info-row { align-items: flex-start; }
+.info-row .info-ico { margin-top: 1px; }
+.ptabs button { transition: color 0.18s, border-color 0.18s, background 0.18s; }
+.ptab-body > * { animation: fadeIn 0.22s var(--ease); }
+.profile-actions .btn { justify-content: flex-start; }
+.facts li { display: flex; gap: 6px; align-items: flex-start; }
+.facts li svg { margin-top: 2px; }
+.mem-map.empty { height: 120px; }
+.mem-map.empty .mem-center { top: 42%; }
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Каталог */
+.card-fav { display: grid; place-items: center; }
+.card-fav.on { color: #ff4f86; }
+.card-foot span { display: inline-flex; align-items: center; gap: 5px; }
+.chips button { display: inline-flex; align-items: center; gap: 6px; }
+.chips button svg { opacity: 0.75; }
+.hero-plus { font-size: 0; opacity: 0.55; }
+.hero .btn.grad svg { transition: transform 0.18s var(--ease); }
+.hero .btn.grad:hover svg { transform: translateX(3px); }
+.card-tags { flex-wrap: wrap; max-height: 52px; overflow: hidden; }
+
+/* Плавная смена экранов и модалок */
+.discover, .chat, .profile, .sidebar { animation: fadeIn 0.24s var(--ease); }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.modal { animation: modalIn 0.22s var(--ease); }
+@keyframes modalIn { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+.drawer { animation: drawer 0.26s var(--ease); }
+.lightbox { animation: fade 0.18s; }
+.lightbox img { animation: modalIn 0.24s var(--ease); }
+.tg-logo svg { margin-left: -2px; }
+.auth-promo li { display: flex; align-items: center; gap: 10px; }
+.banner.guest > span { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
+
+@media (max-width: 760px) {
+  /* Реакции на телефоне — только под последним ответом или по нажатию на пузырь */
+  .reactions { display: none; }
+  .msg-row.last-in .reactions, .msg-row.why-open .reactions, .bubble:hover .reactions { display: flex; }
+  .reactions button { width: 30px; height: 26px; }
+  .ptabs button { padding: 12px 8px 10px; font-size: 13.5px; flex: 1 0 auto; }
+  .banner.guest > span { display: inline; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* Кнопка «Написать» на карточке: ровный цвет без градиента и цветного свечения, всегда на своём месте внизу */
+.card-body { display: flex; flex-direction: column; }
+.card .btn.card-cta {
+  position: static; opacity: 1; transform: none; margin-top: auto; width: 100%; height: 40px;
+  background: var(--accent); color: #fff; border: 0; border-radius: 12px; box-shadow: none; filter: none; font-weight: 600;
+}
+
+.card .btn.card-cta:hover:not(:disabled) { background: var(--accent-hover); filter: none; transform: translateY(-1px); box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 30%, transparent); }
+.card .btn.card-cta:active:not(:disabled) { transform: translateY(0) scale(0.98); box-shadow: none; }
+
+/* ---------- Клиентоориентированность: знакомство, помощь, доверие ---------- */
+.center { text-align: center; }
+.btn.big { padding: 12px 18px; font-size: 16px; border-radius: 14px; }
+
+/* Знакомство */
+.welcome-backdrop { background: rgba(14, 10, 40, 0.55); backdrop-filter: blur(6px); }
+.modal.welcome { width: min(520px, 100%); padding: 28px 28px 22px; overflow-y: auto; }
+.welcome-close { position: absolute; top: 10px; right: 10px; }
+.welcome-steps { display: flex; gap: 6px; justify-content: center; margin-bottom: 14px; }
+.welcome-steps span { width: 8px; height: 8px; border-radius: 4px; background: var(--line); transition: width 0.25s var(--ease), background 0.25s; }
+.welcome-steps span.on { width: 22px; background: var(--accent); }
+.welcome-body { display: grid; gap: 14px; }
+.welcome-body h2 { margin: 0; text-align: center; font-size: 22px; line-height: 1.25; }
+.welcome-faces { display: flex; justify-content: center; }
+.welcome-faces > * { margin: 0 -8px; box-shadow: 0 0 0 3px var(--bg); border-radius: 50%; }
+.welcome-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.welcome-points li { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; }
+.welcome-points svg { color: var(--accent); margin-top: 1px; }
+.welcome-vibes { display: grid; gap: 8px; }
+.welcome-vibes button { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--line); text-align: left; background: var(--bg); transition: border-color 0.18s, background 0.18s, transform 0.18s var(--ease); }
+.welcome-vibes button:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--bg)); transform: translateY(-1px); }
+.welcome-vibes button > span:last-child { display: grid; gap: 1px; }
+.welcome-vibes .vibe-emoji { font-size: 24px; width: 32px; display: grid; place-items: center; color: var(--accent); }
+.welcome-create { border-style: dashed !important; }
+
+/* Помощь */
+.modal.help { width: min(640px, 100%); }
+.tips { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.tips li { display: flex; gap: 12px; align-items: flex-start; font-size: 14.5px; }
+.tip-ico { width: 34px; height: 34px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
+.faq { display: grid; gap: 8px; }
+.faq details { border: 1px solid var(--line); border-radius: 12px; background: var(--card, var(--bg)); transition: border-color 0.18s; }
+.faq details[open] { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.faq summary { cursor: pointer; padding: 12px 40px 12px 14px; font-weight: 500; list-style: none; position: relative; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: ''; position: absolute; right: 16px; top: 50%; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: translateY(-70%) rotate(45deg); transition: transform 0.2s var(--ease); }
+.faq details[open] summary::after { transform: translateY(-30%) rotate(-135deg); }
+.faq p { margin: 0; padding: 0 14px 14px; color: var(--muted); font-size: 14px; line-height: 1.5; animation: fadeIn 0.2s var(--ease); }
+
+/* Обзор: как это устроено, доверие, пустой результат */
+.how { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.how-item { display: grid; gap: 6px; align-content: start; text-align: left; padding: 16px; border-radius: 18px; background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); transition: transform 0.18s var(--ease), box-shadow 0.18s; }
+.how-item:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.1); }
+.how-ico { width: 42px; height: 42px; border-radius: 12px; background: var(--grad); color: #fff; display: grid; place-items: center; margin-bottom: 4px; }
+.how-cta { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-weight: 600; margin-top: 4px; }
+.how-cta svg { transition: transform 0.18s var(--ease); }
+.how-item:hover .how-cta svg { transform: translateX(3px); }
+.trust { padding: 18px 20px; border-radius: 18px; background: var(--grad-soft); border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); display: grid; gap: 10px; }
+.trust-head { display: flex; align-items: center; gap: 10px; color: var(--accent); }
+.trust-head h3 { margin: 0; color: var(--text); }
+.trust ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.trust li { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; }
+.trust li svg { color: var(--accent); margin-top: 2px; }
+.trust .btn { justify-self: start; }
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 12px; }
+.faq-section { padding-bottom: 24px; }
+
+/* Чат: напоминание гостю и пометка об AI */
+.nudge { display: flex; gap: 12px; align-items: flex-start; margin: 10px auto; max-width: 520px; padding: 14px 16px; border-radius: 16px; background: var(--bg); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12); border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); }
+.nudge > svg { color: var(--accent); margin-top: 2px; }
+.nudge .small { color: var(--muted); margin-top: 3px; }
+.ai-note { text-align: center; color: var(--muted); background: color-mix(in srgb, var(--bg) 80%, transparent); backdrop-filter: blur(6px); border-radius: 10px; padding: 4px 10px; margin: 0 auto 6px; width: max-content; max-width: 100%; font-size: 12px; }
+
+@media (max-width: 760px) {
+  .modal.welcome { height: auto; max-height: 100vh; border-radius: 0; padding: 24px 18px; }
+  .welcome-backdrop { padding: 0; place-items: stretch; }
+  .how { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .how-item { padding: 12px; }
+  .how-item .small.muted { display: none; }
+}
+.section-row .link { margin-left: auto; }

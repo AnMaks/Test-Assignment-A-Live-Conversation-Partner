@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { X, Send, KeyRound, LogOut } from 'lucide-react';
 import { api } from '../api.js';
 import Avatar from './Avatar.jsx';
 
@@ -40,7 +41,7 @@ export default function AccountModal({ me, setMe, onClose, onLogout, onResetAll,
       <div className="modal account" onClick={(e) => e.stopPropagation()}>
         <header className="modal-head">
           <b>Аккаунт</b><span className="grow" />
-          <button className="icon-btn" onClick={onClose} aria-label="Закрыть">✕</button>
+          <button className="icon-btn" onClick={onClose} aria-label="Закрыть"><X size={22} /></button>
         </header>
         <div className="modal-body">
           <div className="account-hero">
@@ -49,7 +50,7 @@ export default function AccountModal({ me, setMe, onClose, onLogout, onResetAll,
               <b>{user.name}</b>
               <div className="small muted">@{user.login}{user.admin ? ' · администратор' : ''} · с {new Date(user.createdAt).toLocaleDateString('ru-RU')}</div>
             </div>
-            <button className="btn" onClick={onLogout}>Выйти</button>
+            <button className="btn" onClick={onLogout}><LogOut size={16} /> Выйти</button>
           </div>
 
           <label className="field"><span>Как к вам обращаться</span>
@@ -61,7 +62,7 @@ export default function AccountModal({ me, setMe, onClose, onLogout, onResetAll,
 
           <section className="tg-box">
             <div className="tg-head">
-              <span className="tg-logo">✈</span>
+              <span className="tg-logo"><Send size={20} /></span>
               <div className="grow"><b>Telegram</b><div className="small muted">Пишите персонажам из Telegram — переписка общая с сайтом</div></div>
               {user.telegram && <span className="pill ok">привязан</span>}
             </div>
@@ -109,7 +110,7 @@ export default function AccountModal({ me, setMe, onClose, onLogout, onResetAll,
           </details>
 
           <div className="row-btns">
-            {user.admin && <button className="btn" onClick={onSettings}>🔑 Настройки AI</button>}
+            {user.admin && <button className="btn" onClick={onSettings}><KeyRound size={16} /> Настройки AI</button>}
             <button className="btn danger-outline" onClick={onResetAll}>Удалить моих персонажей и всю переписку</button>
           </div>
         </div>

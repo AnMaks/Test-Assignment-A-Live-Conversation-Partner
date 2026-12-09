@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { X, Sparkles } from 'lucide-react';
 import { api } from '../api.js';
 import Avatar from './Avatar.jsx';
 
@@ -58,7 +59,7 @@ function PhotoPicker({ value, onChange, onClose }) {
   };
   return (
     <div className="picker" onClick={(e) => e.stopPropagation()}>
-      <div className="row-between"><b>Выберите фото</b><button type="button" className="icon-btn" onClick={onClose}>✕</button></div>
+      <div className="row-between"><b>Выберите фото</b><button type="button" className="icon-btn" onClick={onClose} aria-label="Закрыть"><X size={20} /></button></div>
       <div className="picker-grid">
         <button type="button" className="picker-upload" onClick={() => fileRef.current?.click()} disabled={busy}>{busy ? '…' : '⬆︎'}<span>Загрузить</span></button>
         {items.map((u) => (
@@ -113,7 +114,7 @@ export default function CharacterEditor({ initial, temperaments, onClose, onSave
     <div className="modal-backdrop" onClick={busy ? undefined : onClose}>
       <form className="modal editor" onSubmit={save} onClick={(e) => { e.stopPropagation(); setPicker(null); }}>
         <header className="modal-head">
-          <button type="button" className="icon-btn" onClick={onClose} disabled={busy} aria-label="Закрыть">✕</button>
+          <button type="button" className="icon-btn" onClick={onClose} disabled={busy} aria-label="Закрыть"><X size={22} /></button>
           <b>{editing ? 'Изменить персонажа' : 'Новый персонаж'}</b>
           <span className="grow" />
           <button type="submit" className="btn primary" disabled={busy || !f.name.trim()}>{editing ? 'Сохранить' : 'Создать'}</button>
@@ -123,7 +124,7 @@ export default function CharacterEditor({ initial, temperaments, onClose, onSave
           {!editing && (
             <section className="ai-fill">
               <label className="field">
-                <span>✨ Опишите персонажа — AI заполнит поля</span>
+                <span><Sparkles size={15} className="inline-ico accent" /> Опишите персонажа — AI заполнит поля</span>
                 <textarea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Например: добродушный пожилой рыбак из Мурманска, много шутит, держит пса" />
               </label>
               <button type="button" className="btn" onClick={generate} disabled={busy || desc.trim().length < 5}>{stage === 'generate' ? 'Придумываю…' : 'Придумать'}</button>
@@ -182,7 +183,7 @@ export default function CharacterEditor({ initial, temperaments, onClose, onSave
                 <input value={fr.name} onChange={(e) => setFriend(i, 'name', e.target.value)} placeholder="Имя" maxLength={40} />
                 <input value={fr.relation} onChange={(e) => setFriend(i, 'relation', e.target.value)} placeholder="Кто это (сестра, коллега…)" maxLength={80} />
                 <input value={fr.about} onChange={(e) => setFriend(i, 'about', e.target.value)} placeholder="Коротко о нём/ней" maxLength={200} />
-                <button type="button" className="icon-btn" onClick={() => setF((x) => ({ ...x, friends: x.friends.filter((_, j) => j !== i) }))} aria-label="Убрать">✕</button>
+                <button type="button" className="icon-btn" onClick={() => setF((x) => ({ ...x, friends: x.friends.filter((_, j) => j !== i) }))} aria-label="Убрать"><X size={18} /></button>
               </div>
             ))}
             {f.friends.length < 5 && <button type="button" className="link" onClick={() => setF((x) => ({ ...x, friends: [...x.friends, { name: '', relation: '', about: '', photo: null }] }))}>+ добавить близкого</button>}

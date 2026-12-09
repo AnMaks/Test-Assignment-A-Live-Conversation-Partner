@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Menu, Search, Plus, CheckCheck, AlertCircle, Moon, Sun } from 'lucide-react';
 import Avatar from './Avatar.jsx';
 
 const fmtWhen = (iso) => {
@@ -18,10 +19,10 @@ export default function ChatList({ characters, activeId, onSelect, onCreate, onM
     <aside className="sidebar">
       <div className="sidebar-head">
         <button className="icon-btn" onClick={onMenu} aria-label="Меню" title="Меню">
-          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+          <Menu size={22} />
         </button>
         <label className="search">
-          <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2" fill="none" /><path d="M20 20l-4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+          <Search size={18} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск" />
         </label>
       </div>
@@ -36,7 +37,7 @@ export default function ChatList({ characters, activeId, onSelect, onCreate, onM
                 <span className="chat-item-body">
                   <span className="chat-item-top">
                     <b className="ellipsis">{c.name}</b>
-                    {last && <span className="chat-item-time">{last.role === 'user' && <span className="ticks">{last.status === 'failed' ? '⚠' : '✓✓'}</span>} {fmtWhen(last.ts)}</span>}
+                    {last && <span className="chat-item-time">{last.role === 'user' && <span className="ticks">{last.status === 'failed' ? <AlertCircle size={14} /> : <CheckCheck size={15} />}</span>} {fmtWhen(last.ts)}</span>}
                   </span>
                   <span className="chat-item-bottom">
                     <span className={`ellipsis ${typing ? 'accent' : ''}`}>
@@ -52,9 +53,9 @@ export default function ChatList({ characters, activeId, onSelect, onCreate, onM
         {list.length === 0 && <li className="muted small pad">Никого не нашлось</li>}
       </ul>
       <button className="fab" onClick={onCreate} title="Создать своего персонажа" aria-label="Создать своего персонажа">
-        <svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
+        <Plus size={26} strokeWidth={2.4} />
       </button>
-      <div className="sidebar-foot small muted">{theme === 'dark' ? '🌙' : '☀️'} Живой собеседник · {characters.length} {characters.length === 1 ? 'персонаж' : characters.length < 5 ? 'персонажа' : 'персонажей'}</div>
+      <div className="sidebar-foot small muted">{theme === 'dark' ? <Moon size={13} /> : <Sun size={13} />} Живой собеседник · {characters.length} {characters.length === 1 ? 'персонаж' : characters.length < 5 ? 'персонажа' : 'персонажей'}</div>
     </aside>
   );
 }

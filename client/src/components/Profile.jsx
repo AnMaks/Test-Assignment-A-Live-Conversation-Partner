@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { ChevronLeft, X, Info, Briefcase, MapPin, Sparkles, Target, Brain, FastForward, MessageCircle, ExternalLink, RefreshCw, Pencil, Trash2, RotateCcw, Eraser } from 'lucide-react';
 import Avatar from './Avatar.jsx';
 
-const SOURCE = { conversation: '💬 разговор', life_event: '📖 событие жизни', time: '⏳ время', time_of_day: '🌙 время суток' };
+const SOURCE = { conversation: 'разговор', life_event: 'событие жизни', time: 'время', time_of_day: 'время суток' };
 const MOOD_RU = {
   f: { excited: 'воодушевлена', happy: 'в хорошем настроении', calm: 'спокойна', tired: 'устала', neutral: 'ровное', irritated: 'раздражена', sad: 'грустит' },
   m: { excited: 'воодушевлён', happy: 'в хорошем настроении', calm: 'спокоен', tired: 'устал', neutral: 'ровное', irritated: 'раздражён', sad: 'грустит' },
@@ -45,7 +46,7 @@ function MoodTab({ ch }) {
       <MoodChart log={m.log} baseline={m.baseline} />
       <div className="legend small"><span className="lg-v">● радость</span> <span className="lg-e">● энергия</span> <span className="muted">— пунктир: обычное настроение</span></div>
       <h4>Что меняло настроение</h4>
-      {m.log.length === 0 && <p className="small muted">Пока ничего — поговорите или нажмите ⏩ «Прошёл день».</p>}
+      {m.log.length === 0 && <p className="small muted">Пока ничего — поговорите или нажмите «Прошёл день».</p>}
       <ul className="log">
         {[...m.log].reverse().map((e) => (
           <li key={e.id}>
@@ -67,7 +68,7 @@ function MemoryMap({ facts }) {
     return { x: 50 + Math.cos(a) * 31, y: 50 + Math.sin(a) * 37 };
   });
   return (
-    <div className="mem-map" aria-label="Карта памяти">
+    <div className={`mem-map ${shown.length ? '' : 'empty'}`} aria-label="Карта памяти">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none">{pos.map((q, i) => <line key={i} x1="50" y1="50" x2={q.x} y2={q.y} />)}</svg>
       <span className="mem-center">Вы</span>
       {shown.map((f, i) => <span key={f.id} className="mem-node" style={{ left: `${pos[i].x}%`, top: `${pos[i].y}%` }} title={f.text}>{f.text}</span>)}
@@ -84,7 +85,7 @@ function MemoryTab({ ch, onReset }) {
       <MemoryMap facts={mem.user} />
       <h4>О тебе</h4>
       {mem.user.length === 0 ? <p className="small muted">{p.shortName} пока ничего о тебе не знает. Расскажи о себе: «Меня зовут…», «У меня есть…», «Я работаю…»</p> : (
-        <ul className="facts">{mem.user.map((f) => <li key={f.id}>🧠 {f.text} <span className="small muted">· {fmt(f.ts)}</span></li>)}</ul>
+        <ul className="facts">{mem.user.map((f) => <li key={f.id}><Brain size={14} className="inline-ico accent" /> {f.text} <span className="small muted">· {fmt(f.ts)}</span></li>)}</ul>
       )}
       <h4>О близких (из своих историй)</h4>
       {p.friends.length === 0 && <p className="small muted">Близкие не указаны.</p>}
@@ -105,7 +106,7 @@ function StoriesTab({ ch, onSkip, onReset, pending }) {
   const src = ch.arcsSource === 'authored' ? 'написаны вручную' : ch.arcsSource === 'template' ? 'шаблон (AI был недоступен при создании)' : `придуманы AI (${ch.arcsSource})`;
   return (
     <div>
-      <p className="small muted">Истории персонажа — <b>вымысел</b> ({src}). Они развиваются между разговорами (пауза ≥ 12 ч или ⏩ «Прошёл день»). Шаги идут строго по порядку, поэтому новые события продолжают прошлые и не противоречат им.</p>
+      <p className="small muted">Истории персонажа — <b>вымысел</b> ({src}). Они развиваются между разговорами (пауза ≥ 12 ч или «Прошёл день»). Шаги идут строго по порядку, поэтому новые события продолжают прошлые и не противоречат им.</p>
       <div className="small">День жизни: <b>{ch.stories.day}</b></div>
       <ul className="arcs">
         {ch.stories.arcs.map((a) => (
@@ -130,7 +131,7 @@ function StoriesTab({ ch, onSkip, onReset, pending }) {
         })}
       </ol>
       <div className="row-btns">
-        <button className="btn" onClick={onSkip} disabled={!!pending}>⏩ Прошёл день</button>
+        <button className="btn" onClick={onSkip} disabled={!!pending}><FastForward size={16} /> Прошёл день</button>
         <button className="btn danger-outline" onClick={() => onReset('stories')}>Начать истории заново</button>
       </div>
     </div>
@@ -150,7 +151,7 @@ function NewsTab({ ch, onDiscuss }) {
     <div>
       <div className="row-between">
         <span className="small muted">Реальные новости: {ch.persona.city}{data?.feeds ? ` · ${data.feeds.join(', ')}` : ''}</span>
-        <button className="link" onClick={() => load(true)} disabled={loading}>{loading ? 'загрузка…' : 'обновить'}</button>
+        <button className="link" onClick={() => load(true)} disabled={loading}><RefreshCw size={14} className={loading ? 'spin' : ''} /> {loading ? 'загрузка…' : 'обновить'}</button>
       </div>
       {err && <div className="error-box">Не удалось загрузить новости: {err}</div>}
       {data?.offline && <div className="warn-box">Источники недоступны — {data.items.length ? 'показаны сохранённые примеры (офлайн-данные)' : 'новостей нет'}.</div>}
@@ -163,8 +164,8 @@ function NewsTab({ ch, onDiscuss }) {
             <b>{n.title}</b>
             {n.summary && <p className="small muted">{n.summary}</p>}
             <div className="row-btns">
-              <button className="btn" onClick={() => onDiscuss(n)}>💬 Обсудить</button>
-              <a href={n.link} target="_blank" rel="noreferrer" className="small">Источник ↗</a>
+              <button className="btn" onClick={() => onDiscuss(n)}><MessageCircle size={16} /> Обсудить</button>
+              <a href={n.link} target="_blank" rel="noreferrer" className="small src-link">Источник <ExternalLink size={12} /></a>
               {n.publishedAt && <span className="small muted">{fmt(n.publishedAt)}</span>}
             </div>
           </li>
@@ -260,12 +261,12 @@ export default function Profile({ ch, meta, tab, setTab, onClose, onReset, onSki
       <header className="profile-head">
         <button className="icon-btn" onClick={onClose} aria-label="Закрыть профиль">
           {narrow
-            ? <svg viewBox="0 0 24 24" width="24" height="24"><path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            : <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg>}
+            ? <ChevronLeft size={26} />
+            : <X size={22} />}
         </button>
         <b>Информация</b>
         <span className="grow" />
-        {!ch.builtin && <button className="link" onClick={onEdit}>Изменить</button>}
+        {!ch.builtin && <button className="link" onClick={onEdit}><Pencil size={14} /> Изменить</button>}
       </header>
       <div className="profile-body">
         {p.photo ? (
@@ -289,11 +290,11 @@ export default function Profile({ ch, meta, tab, setTab, onClose, onReset, onSki
         {ch.closeness && <Closeness c={ch.closeness} />}
 
         <div className="info-rows">
-          {p.bio && <div className="info-row"><span className="info-ico">ℹ️</span><div><div>{p.bio}</div><div className="small muted">о себе</div></div></div>}
-          <div className="info-row"><span className="info-ico">💼</span><div><div>{p.occupation}</div><div className="small muted">работа</div></div></div>
-          <div className="info-row"><span className="info-ico">📍</span><div><div>{p.city}{p.district ? `, ${p.district}` : ''}</div><div className="small muted">местное время: {ch.localTime?.text}</div></div></div>
-          {p.traits?.length > 0 && <div className="info-row"><span className="info-ico">✨</span><div><div>{p.traits.join(', ')}</div><div className="small muted">характер (не меняется адаптацией)</div></div></div>}
-          {p.interests?.length > 0 && <div className="info-row"><span className="info-ico">🎯</span><div><div>{p.interests.join(', ')}</div><div className="small muted">интересы</div></div></div>}
+          {p.bio && <div className="info-row"><span className="info-ico"><Info size={20} /></span><div><div>{p.bio}</div><div className="small muted">о себе</div></div></div>}
+          <div className="info-row"><span className="info-ico"><Briefcase size={20} /></span><div><div>{p.occupation}</div><div className="small muted">работа</div></div></div>
+          <div className="info-row"><span className="info-ico"><MapPin size={20} /></span><div><div>{p.city}{p.district ? `, ${p.district}` : ''}</div><div className="small muted">местное время: {ch.localTime?.text}</div></div></div>
+          {p.traits?.length > 0 && <div className="info-row"><span className="info-ico"><Sparkles size={20} /></span><div><div>{p.traits.join(', ')}</div><div className="small muted">характер (не меняется адаптацией)</div></div></div>}
+          {p.interests?.length > 0 && <div className="info-row"><span className="info-ico"><Target size={20} /></span><div><div>{p.interests.join(', ')}</div><div className="small muted">интересы</div></div></div>}
         </div>
 
         {(p.friends.length > 0 || p.pet) && (
@@ -330,9 +331,9 @@ export default function Profile({ ch, meta, tab, setTab, onClose, onReset, onSki
         </div>
 
         <div className="profile-actions">
-          <button className="btn danger-outline" onClick={() => onReset('mood')}>Сбросить настроение</button>
-          <button className="btn danger-outline" onClick={() => onReset('all')}>Очистить историю чата</button>
-          {!ch.builtin && <button className="btn danger" onClick={onDelete}>Удалить персонажа</button>}
+          <button className="btn danger-outline" onClick={() => onReset('mood')}><RotateCcw size={15} /> Сбросить настроение</button>
+          <button className="btn danger-outline" onClick={() => onReset('all')}><Eraser size={15} /> Очистить историю чата</button>
+          {!ch.builtin && <button className="btn danger" onClick={onDelete}><Trash2 size={15} /> Удалить персонажа</button>}
         </div>
       </div>
       {zoom && <div className="lightbox" onClick={() => setZoom(false)}><img src={p.photo} alt={p.name} /></div>}
