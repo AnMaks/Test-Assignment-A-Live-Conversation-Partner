@@ -1,6 +1,7 @@
 {
   "name": "zhivoy-sobesednik",
   "private": true,
+  "engines": { "node": ">=22.13" },
   "version": "1.0.0",
   "description": "AI-персонаж Вера из Санкт-Петербурга: характер, настроение, память, истории, новости, адаптация",
   "workspaces": ["server", "client"],

@@ -1,3 +1,4 @@
+import './env.js'; // первым: .env должен быть прочитан до остальных модулей
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -368,7 +369,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   app.listen(PORT, () => {
     console.log(`Сервер «Живого собеседника»: http://localhost:${PORT}`);
     const code = accounts.adminSetupCode();
-    if (code) console.log(`\n  Администратора пока нет. Код настройки: ${code}\n  Введите его при регистрации (или в «Аккаунте»), чтобы управлять AI-ключами и ботом.\n  Чтобы назначить администратора заранее, укажите ADMIN_LOGIN=ваш_логин в .env\n`);
+    if (code) console.log(`\n  Администратора пока нет. Код настройки: ${code}\n  Введите его при регистрации (или в «Аккаунте»), чтобы управлять AI-ключами и ботом.\n  В форме регистрации поле для кода видно на localhost или по адресу /?setup\n`);
     console.log('Провайдеры LLM:', providerStatus().map((p) => `${p.id}${p.configured ? '' : ' (нет ключа)'}`).join(' → '));
     getNews().then((n) => console.log(`Новости: ${n.items.length} шт.${n.offline ? ' (офлайн-примеры)' : ''}`));
     // Фото, которые загрузили, но так и не сохранили ни в одного персонажа, — удаляем раз в 6 часов
