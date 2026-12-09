@@ -1,9 +1,9 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import compression from 'compression';
 import path from 'node:path';
 import fs from 'node:fs';
-import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store/store.js';
 import { getCharacter, TEMPERAMENTS, localTime } from './core/persona.js';
@@ -16,7 +16,8 @@ import { providerStatus, publicSettings, updateSettings, testProvider, listModel
 import { getNews, feedsFor } from './news/news.js';
 import * as accounts from './auth/accounts.js';
 import { guestStore, takeGuest, guestHasMessages } from './auth/guests.js';
-import { loginLimiter, registerLimiter, setupCodeLimiter, aiLimiter } from './auth/limits.js';
+import { loginLimiter, registerLimiter, setupCodeLimiter, aiLimiter, hit } from './auth/limits.js';
+import { saveUpload, cleanupUploads, UPLOAD_LIMITS } from './uploads.js';
 import { telegramStatus, startBot, setBotToken } from './telegram/bot.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -65,6 +66,8 @@ app.use('/api', (req, res, next) => {
   if (host && (own.includes(host) || ORIGINS.includes(origin))) return next();
   res.status(403).json({ error: 'Запрос с чужого сайта отклонён' });
 });
+// gzip для HTML, JS, CSS и JSON (картинки и так сжаты — их compression пропускает сам)
+app.use(compression());
 app.use(express.json({ limit: '3mb' }));
 
 const err = (status, message) => Object.assign(new Error(message), { status });
@@ -119,7 +122,7 @@ function setSession(req, res, token) {
   addCookie(res, `${GUEST}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`); // гость больше не нужен
 }
 const clearSession = (res) => addCookie(res, `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
-const me = (u) => ({ user: accounts.publicUser(u), telegram: telegramStatus({ admin: accounts.isAdmin(u) }), needsAdmin: accounts.needsAdmin() });
+const me = (u) => ({ user: accounts.publicUser(u), telegram: telegramStatus({ admin: accounts.isAdmin(u) }), ...(u ? { needsAdmin: accounts.needsAdmin() } : {}) });
 
 app.post('/api/auth/register', registerLimiter, (req, res) => {
   try {
@@ -139,7 +142,8 @@ app.post('/api/auth/login', loginLimiter, (req, res) => {
     res.json(me(u));
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
-app.get('/api/auth/status', (req, res) => res.json({ hasUsers: accounts.hasUsers(), needsAdmin: accounts.needsAdmin(), telegram: telegramStatus() }));
+// Публично — только то, что нужно форме входа. Есть ли на сайте администратор, посторонним не сообщаем.
+app.get('/api/auth/status', (req, res) => res.json({ telegram: telegramStatus() }));
 app.post('/api/auth/logout', (req, res) => { accounts.destroySession(getCookie(req, COOKIE)); clearSession(res); res.json({ ok: true }); });
 
 // Фото и проверка здоровья доступны всем. Остальное — своему аккаунту, а без аккаунта —
@@ -205,16 +209,20 @@ const wrap = (fn) => async (req, res) => {
     const cid = out.id || id();
     res.json({ ...out, character: cid ? characterState(store, cid) : undefined, characters: characterList(store), system: system() });
   } catch (e) {
-    if (e.status !== 404 && e.status !== 400) console.error('[api]', e.message);
+    if (e.status !== 404 && e.status !== 400) console.error('[api]', e.status ? e.message : e.stack || e.message);
     res.status(e.status || 500).json({
-      error: e.message, attempts: e.attempts, messageId: e.messageId,
+      // Ошибки без статуса — внутренние (TypeError и т. п.): их текст наружу не отдаём
+      error: e.status ? e.message : 'Внутренняя ошибка сервера', attempts: e.attempts, messageId: e.messageId,
       character: id() ? characterState(store, id()) : undefined, characters: characterList(store), system: system(),
     });
   }
 };
 
 // ---------- Персонажи и чат ----------
-app.get('/api/bootstrap', wrap(async (req) => ({ id: req.store.state.activeId in req.store.state.characters ? req.store.state.activeId : 'vera', meta: meta(), ...me(req.user), guestLost: Boolean(req.guestLost) })));
+// id персонажа — только латиница, цифры, «-» и «_» (встроенные: vera; свои: c…). Остальное — сразу 404
+const ID_RE = /^[a-z0-9_-]{1,40}$/i;
+app.param('id', (req, res, next, id) => (ID_RE.test(id) ? next() : res.status(404).json({ error: 'Персонаж не найден' })));
+app.get('/api/bootstrap', wrap(async (req) => ({ id: Object.hasOwn(req.store.state.characters, req.store.state.activeId) ? req.store.state.activeId : 'vera', meta: meta(), ...me(req.user), guestLost: Boolean(req.guestLost) })));
 app.get('/api/characters/:id/state', wrap(async (req) => { requireCharacter(req.store, req.params.id); return {}; }));
 
 app.post('/api/characters/:id/open', aiLimiter(), wrap(async (req) => {
@@ -266,21 +274,16 @@ app.post('/api/characters/generate', aiLimiter({ heavy: true }), async (req, res
 
 // ---------- Фото ----------
 app.use('/api/avatars', express.static(path.join(DATA_DIR, 'avatars'), { maxAge: '1d', index: false }));
-app.use('/api/uploads', express.static(UPLOADS, { maxAge: '1d', index: false }));
+app.use('/api/uploads', express.static(UPLOADS, { maxAge: '30d', immutable: true, index: false })); // имена файлов случайные — содержимое не меняется
 app.get('/api/avatars/gallery', (req, res) => {
   const dir = path.join(DATA_DIR, 'avatars', 'gallery');
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /\.(jpe?g|png|webp)$/i.test(f) && !/-\d+\.webp$/i.test(f)).sort() : [];
   res.json({ items: files.map((f) => '/api/avatars/gallery/' + f) });
 });
 app.post('/api/uploads', (req, res) => {
-  const m = String(req.body?.dataUrl || '').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
-  if (!m) return res.status(400).json({ error: 'Нужна картинка JPEG, PNG или WebP' });
-  const buf = Buffer.from(m[2], 'base64');
-  if (buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: 'Файл больше 2 МБ' });
-  fs.mkdirSync(UPLOADS, { recursive: true });
-  const name = crypto.randomBytes(8).toString('hex') + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]);
-  fs.writeFileSync(path.join(UPLOADS, name), buf);
-  res.json({ url: '/api/uploads/' + name });
+  const s = hit('upload:' + req.user.id, UPLOAD_LIMITS.perHour(), 3600_000);
+  if (s) return res.status(429).set('Retry-After', String(s)).json({ error: 'Слишком много загрузок фото. Попробуйте через час.', rateLimited: true });
+  try { res.json({ url: saveUpload(UPLOADS, req.body?.dataUrl) }); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
 
 // ---------- Настройки AI (ключи хранятся на сервере, клиенту — только маска) ----------
@@ -307,11 +310,58 @@ app.post('/api/reset-all', async (req, res) => { await serialized(async () => re
 app.use('/api', (req, res) => res.status(404).json({ error: 'Нет такого метода API' }));
 
 // Продакшн-сборка клиента (npm run build) раздаётся тем же сервером
+// ---------- Для поисковиков и превью ссылок ----------
+// Адрес сайта: PUBLIC_URL из .env (https://example.ru) или тот, по которому пришёл запрос
+const siteUrl = (req) => String(process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+app.get('/robots.txt', (req, res) => res.type('text/plain').send(
+  `User-agent: *
+Allow: /
+Disallow: /api/
+Allow: /api/avatars/
+
+Sitemap: ${siteUrl(req)}/sitemap.xml
+`));
+app.get('/sitemap.xml', (req, res) => res.type('application/xml').send(
+  `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>${siteUrl(req)}/</loc><changefreq>weekly</changefreq></url>
+</urlset>
+`));
+
 const dist = path.resolve(__dirname, '../../client/dist');
+// Превью ссылок требует полных адресов: og:image делаем абсолютным, canonical и og:url добавляем (Vite их не пропустил бы)
+let indexHtml = null;
+const sendIndex = (req, res) => {
+  indexHtml ??= fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+  const base = siteUrl(req);
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('html').send(indexHtml
+    .replace(/(property="og:image" content=")\//, `$1${base}/`)
+    .replace('</head>', `  <link rel="canonical" href="${base}/" />
+    <meta property="og:url" content="${base}/" />
+  </head>`));
+};
 if (fs.existsSync(dist)) {
-  app.use(express.static(dist));
-  app.get(/^(?!\/api).*/, (req, res) => res.sendFile(path.join(dist, 'index.html')));
+  // Файлы с хэшем в имени (assets/*) не меняются никогда — кэш на год; index.html — всегда свежий
+  app.use('/assets', express.static(path.join(dist, 'assets'), { maxAge: '1y', immutable: true, index: false, fallthrough: false }));
+  app.use(express.static(dist, { index: false, maxAge: '1d', setHeaders: (res, file) => { if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache'); } }));
+  // Адрес с расширением (robots.txt, картинка, скрипт), которого нет, — честный 404, а не главная страница
+  app.get(/^(?!\/api)[^?]*\.[a-z0-9]{1,8}$/i, (req, res) => res.status(404).type('text/plain').send('Not found'));
+  app.get(/^(?!\/api).*/, sendIndex);
 }
+
+// В самом конце: любая непойманная ошибка (в том числе от раздачи файлов) — короткий JSON без стектрейса и путей на диске (подробности — только в лог сервера)
+// eslint-disable-next-line no-unused-vars
+app.use((e, req, res, next) => {
+  const status = e.status || e.statusCode || 500;
+  if (status >= 500) console.error('[server]', req.method, req.originalUrl, e.stack || e.message);
+  const message = e.type === 'entity.parse.failed' ? 'Некорректный JSON в запросе'
+    : e.type === 'entity.too.large' ? 'Слишком большой запрос'
+    : status === 404 ? 'Не найдено'
+    : status >= 500 ? 'Внутренняя ошибка сервера' : e.expose ? e.message : 'Некорректный запрос';
+  if (res.headersSent) return next(e);
+  res.status(status).json({ error: message });
+});
 
 const PORT = Number(process.env.SERVER_PORT) || 3001;
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -321,6 +371,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (code) console.log(`\n  Администратора пока нет. Код настройки: ${code}\n  Введите его при регистрации (или в «Аккаунте»), чтобы управлять AI-ключами и ботом.\n  Чтобы назначить администратора заранее, укажите ADMIN_LOGIN=ваш_логин в .env\n`);
     console.log('Провайдеры LLM:', providerStatus().map((p) => `${p.id}${p.configured ? '' : ' (нет ключа)'}`).join(' → '));
     getNews().then((n) => console.log(`Новости: ${n.items.length} шт.${n.offline ? ' (офлайн-примеры)' : ''}`));
+    // Фото, которые загрузили, но так и не сохранили ни в одного персонажа, — удаляем раз в 6 часов
+    const sweepUploads = () => {
+      const n = cleanupUploads(UPLOADS, [accounts.USERS_DIR(), DATA_DIR]);
+      if (n) console.log(`Удалено неиспользуемых фото: ${n}`);
+    };
+    sweepUploads();
+    setInterval(sweepUploads, 6 * 3600_000).unref();
     startBot().then((t) => console.log(t.running ? `Telegram-бот: @${t.username}` : t.configured ? `Telegram-бот не запущен: ${t.error}` : 'Telegram-бот: токен не задан'));
   });
 }

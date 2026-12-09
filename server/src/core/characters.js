@@ -171,7 +171,7 @@ export async function updateCharacter(store, id, input, { regenerateArcs = false
 
 export function deleteCharacter(store, id) {
   if (BUILTIN[id]) throw Object.assign(new Error('Встроенного персонажа удалить нельзя'), { status: 403 });
-  if (!store.state.characters[id]) throw Object.assign(new Error('Персонаж не найден'), { status: 404 });
+  if (!Object.hasOwn(store.state.characters, id)) throw Object.assign(new Error('Персонаж не найден'), { status: 404 });
   store.update((s) => {
     delete s.characters[id];
     if (s.activeId === id) s.activeId = 'vera';

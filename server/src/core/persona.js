@@ -21,7 +21,9 @@ export const BUILTIN = Object.freeze({
 
 /** Персонаж по id: { id, builtin, persona, arcs, rec } — rec это изменяемое состояние в store. */
 export function getCharacter(state, id) {
-  const rec = state.characters?.[id];
+  // Только собственные ключи: id вроде «constructor» или «__proto__» не должны находить свойства прототипа
+  if (typeof id !== 'string' || !state.characters || !Object.hasOwn(state.characters, id)) return null;
+  const rec = state.characters[id];
   if (!rec) return null;
   const b = BUILTIN[id];
   return { id, builtin: Boolean(b), persona: b ? b.persona : rec.persona, arcs: b ? b.arcs : rec.arcs, rec };

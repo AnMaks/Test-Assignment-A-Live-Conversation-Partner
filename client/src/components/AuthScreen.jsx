@@ -3,7 +3,11 @@ import { X, MessageCircle, Brain, BookOpen, UserRound } from 'lucide-react';
 import { api } from '../api.js';
 
 /** Вход и регистрация (окно поверх приложения). Администратором становится тот, кто ввёл код настройки из консоли сервера. */
-export default function AuthScreen({ onDone, onClose, firstRun, needsAdmin, mode: initialMode = 'register', reason, overlay = false }) {
+// Блок «Я владелец сайта» обычным посетителям не нужен и только путает: он виден на localhost
+// или по адресу с ?setup (владелец открывает его сам, код — в консоли сервера)
+const OWNER = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || new URLSearchParams(location.search).has('setup');
+
+export default function AuthScreen({ onDone, onClose, mode: initialMode = 'register', reason, overlay = false }) {
   const [mode, setMode] = useState(initialMode);
   const [form, setForm] = useState(() => ({ login: '', password: '', name: localStorage.getItem('myName') || '', setupCode: '' }));
   const [busy, setBusy] = useState(false);
@@ -41,9 +45,8 @@ export default function AuthScreen({ onDone, onClose, firstRun, needsAdmin, mode
         <label className="field"><span>Логин</span><input value={form.login} onChange={set('login')} placeholder="andrey" required autoComplete="username" autoFocus /></label>
         <label className="field"><span>Пароль</span><input type="password" value={form.password} onChange={set('password')} required minLength={mode === 'register' ? 8 : 1} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>
         {mode === 'register' && <span className="small muted">Логин: латиница, цифры, «.», «-», «_». Пароль — от 8 символов. Хранится только его хэш.</span>}
-        {mode === 'register' && firstRun && <span className="small muted">Это первый аккаунт на сайте: он получит переписку, которая была до появления аккаунтов.</span>}
-        {mode === 'register' && needsAdmin && (
-          <details className="admin-code" open={firstRun}>
+        {mode === 'register' && OWNER && (
+          <details className="admin-code">
             <summary className="link small">Я владелец сайта</summary>
             <label className="field"><span>Код настройки</span><input value={form.setupCode} onChange={set('setupCode')} placeholder="xxxx-xxxx" autoComplete="one-time-code" spellCheck={false} /></label>
             <span className="small muted">Код напечатан в консоли сервера при запуске. С ним аккаунт станет администратором: AI-ключи и токен бота. Обычным посетителям поле не нужно.</span>

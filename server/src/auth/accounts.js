@@ -5,10 +5,12 @@
 // (data/users/<id>/state.json).
 //
 // Администратор (меняет AI-ключи и токен Telegram-бота) назначается не «первым пришедшим»:
-//  • ADMIN_LOGIN=login1,login2 в .env — администраторы ровно эти логины;
-//  • иначе, пока администратора нет, сервер печатает в консоль одноразовый код настройки
-//    (или берёт ADMIN_SETUP_CODE из .env). Кто ввёл код при регистрации или в «Аккаунте»,
-//    тот и администратор, после этого код больше не действует.
+// пока администратора нет, сервер печатает в консоль одноразовый код настройки (или берёт
+// ADMIN_SETUP_CODE из .env). Кто ввёл код при регистрации или в «Аккаунте», тот и администратор,
+// после этого код больше не действует.
+// ADMIN_LOGIN=login1,login2 — дополнительно сужает круг: администратором может стать только такой
+// логин, и зарегистрировать его без кода нельзя (иначе его «займёт» первый встречный).
+// Старая переписка (data/state.json) переносится только администратору и только один раз.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -63,12 +65,19 @@ export function _resetAccounts() { closeDb(); ready = false; stores.clear(); set
 
 // ---------- Администратор ----------
 const adminLogins = () => String(process.env.ADMIN_LOGIN || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+/** Администратор — только тот, кто подтвердил это кодом настройки; ADMIN_LOGIN лишь сужает круг логинов. */
 export function isAdmin(u) {
-  if (!u) return false;
+  if (!u?.storedAdmin) return false;
   const list = adminLogins();
-  return list.length ? list.includes(u.login) : Boolean(u.storedAdmin);
+  return !list.length || list.includes(u.login);
 }
-const hasAdmin = () => (adminLogins().length ? true : db().prepare('SELECT 1 FROM users WHERE admin = 1 LIMIT 1').get() != null);
+const hasAdmin = () => {
+  const list = adminLogins();
+  const rows = db().prepare('SELECT login FROM users WHERE admin = 1').all();
+  return rows.some((x) => !list.length || list.includes(x.login));
+};
+/** Логин из ADMIN_LOGIN зарегистрировать без кода нельзя — иначе его «займёт» первый встречный. */
+const reserved = (l) => adminLogins().includes(l);
 
 let setupCode = null;
 /** Код настройки, пока администратора нет (иначе null). Печатается в консоль сервера при запуске. */
@@ -90,12 +99,29 @@ function checkSetupCode(code) {
 
 /** Стать администратором по коду настройки (если администратора ещё нет). */
 export function claimAdmin(uid, code) {
-  if (adminLogins().length) throw err(409, 'Администраторы заданы в настройках сервера (ADMIN_LOGIN)');
+  const u = byId(uid);
+  if (adminLogins().length && !reserved(u?.login)) throw err(403, 'Администратором может стать только логин из ADMIN_LOGIN');
   if (hasAdmin()) throw err(409, 'Администратор уже назначен');
   if (!checkSetupCode(code)) throw err(403, 'Неверный код настройки. Он напечатан в консоли сервера при запуске');
   db().prepare('UPDATE users SET admin = 1 WHERE id = ?').run(uid);
   setupCode = null;
+  importLegacyState(uid);
   return byId(uid);
+}
+
+/**
+ * Переписка, сделанная до появления аккаунтов (data/state.json), — личная переписка владельца.
+ * Достаётся только администратору (подтверждённому кодом) и только один раз: файл переименовывается.
+ */
+function importLegacyState(uid) {
+  const src = LEGACY_STATE();
+  const file = stateFile(uid);
+  if (!fs.existsSync(src) || fs.existsSync(file)) return false;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.copyFileSync(src, file);
+  stores.delete(uid);
+  try { fs.renameSync(src, src + '.imported'); } catch { /* файл занят — не страшно, копия уже есть */ }
+  return true;
 }
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -124,10 +150,11 @@ export function register({ login, password, name, setupCode: code } = {}) {
   if (!LOGIN_RE.test(l)) throw err(400, 'Логин: 3–32 символа, латиница, цифры, точка, дефис или подчёркивание');
   checkPassword(password);
   if (byLogin(l)) throw err(409, 'Такой логин уже занят');
+  if (reserved(l) && !code) throw err(403, 'Этот логин зарезервирован для администратора: нужен код настройки из консоли сервера');
   if (code && !checkSetupCode(code)) throw err(403, 'Неверный код настройки. Оставьте поле пустым, если вы не администратор');
+  if (code && adminLogins().length && !reserved(l)) throw err(403, 'Администратором может стать только логин из ADMIN_LOGIN');
   const id = 'u' + crypto.randomBytes(6).toString('hex');
-  const first = db().prepare('SELECT COUNT(*) AS n FROM users').get().n === 0;
-  const admin = Boolean(code) && !adminLogins().length;
+  const admin = Boolean(code);
   const { salt, hash } = hashPassword(String(password));
   try {
     db().prepare('INSERT INTO users (id, login, name, salt, hash, admin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -136,13 +163,7 @@ export function register({ login, password, name, setupCode: code } = {}) {
     if (/UNIQUE/i.test(e.message)) throw err(409, 'Такой логин уже занят');
     throw e;
   }
-  if (admin) setupCode = null;
-  // Переписка, сделанная до появления аккаунтов, достаётся первому аккаунту
-  const file = stateFile(id);
-  if (first && fs.existsSync(LEGACY_STATE()) && !fs.existsSync(file)) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.copyFileSync(LEGACY_STATE(), file);
-  }
+  if (admin) { setupCode = null; importLegacyState(id); }
   return byId(id);
 }
 
@@ -223,7 +244,7 @@ export function adoptGuestState(uid, guest) {
       s.characters[id] = rec;
       moved++;
     }
-    if (guest.activeId in s.characters) s.activeId = guest.activeId;
+    if (Object.hasOwn(s.characters, guest.activeId)) s.activeId = guest.activeId;
   });
   return moved;
 }

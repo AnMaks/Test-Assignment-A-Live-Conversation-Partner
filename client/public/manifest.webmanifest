@@ -1,0 +1,14 @@
+{
+  "name": "Живой собеседник",
+  "short_name": "Собеседник",
+  "description": "AI-собеседник, который помнит вас и живёт своей жизнью",
+  "lang": "ru",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1a1430",
+  "theme_color": "#1a1430",
+  "icons": [
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

@@ -62,7 +62,7 @@ export default function App() {
   const [settings, setSettings] = useState(HASH === 'settings');
   const [menu, setMenu] = useState(false);
   const [me, setMe] = useState(null); // { user, telegram }
-  const [auth, setAuth] = useState(null); // открыто окно входа: { hasUsers, mode, reason }
+  const [auth, setAuth] = useState(null); // открыто окно входа: { mode, reason }
   const [account, setAccount] = useState(HASH === 'account');
   const [view, setView] = useState(START_VIEW); // 'discover' — каталог, 'chat' — переписка
   const [newsDraft, setNewsDraft] = useState(null);
@@ -84,8 +84,7 @@ export default function App() {
 
   /** Окно входа/регистрации поверх приложения (гость может закрыть его и продолжить). */
   const openAuth = useCallback((mode = 'register', reason = null) => {
-    setAuth({ hasUsers: true, mode, reason });
-    api.authStatus().then((st) => setAuth((a) => (a ? { ...a, hasUsers: st.hasUsers, needsAdmin: st.needsAdmin } : a))).catch(() => {});
+    setAuth({ mode, reason });
   }, []);
   const onAuthDone = (r) => {
     setAuth(null); setMe(r); setFatal(null);
@@ -181,7 +180,7 @@ export default function App() {
 
 
   if (!ch || !meta) {
-    if (auth) return <Suspense fallback={null}><AuthScreen firstRun={!auth.hasUsers} needsAdmin={auth.needsAdmin} mode={auth.mode} reason={auth.reason} onDone={onAuthDone} onClose={() => setAuth(null)} /></Suspense>;
+    if (auth) return <Suspense fallback={null}><AuthScreen mode={auth.mode} reason={auth.reason} onDone={onAuthDone} onClose={() => setAuth(null)} /></Suspense>;
     return (
       <div className="splash">
         {fatal ? <div className="error-box">{fatal}<br /><button className="btn" onClick={() => location.reload()}>Обновить</button></div> : <div className="typing big"><span /><span /><span /></div>}
@@ -342,7 +341,7 @@ export default function App() {
         )}
         {help && <HelpModal onClose={() => setHelp(false)} guest={guest} onRegister={() => { setHelp(false); openAuth('register'); }} onRestartTour={() => { setHelp(false); setView('discover'); setWelcome(true); }} />}
         {welcome && characters.length > 0 && <Welcome characters={characters} initialName={me?.user?.name} onOpen={onOpen} onCreate={() => setEditor({ mode: 'new' })} onClose={() => setWelcome(false)} />}
-        {auth && <AuthScreen overlay firstRun={!auth.hasUsers} needsAdmin={auth.needsAdmin} mode={auth.mode} reason={auth.reason} onDone={onAuthDone} onClose={() => setAuth(null)} />}
+        {auth && <AuthScreen overlay mode={auth.mode} reason={auth.reason} onDone={onAuthDone} onClose={() => setAuth(null)} />}
         {account && me?.user && (
           <AccountModal
             me={me} setMe={setMe} onClose={() => setAccount(false)} toast={toast} focus={account === 'telegram' ? 'telegram' : null}

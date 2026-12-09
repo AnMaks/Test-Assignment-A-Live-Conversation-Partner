@@ -51,12 +51,12 @@ test('аккаунты: без входа — гость, администрат
   assert.equal((await post('/auth/register', { login: 'shorty', password: 'abc1234' }, { jar: false })).status, 400, 'пароль короче 8 символов');
   assert.equal((await post('/auth/register', { login: 'simple', password: '12345678' }, { jar: false })).status, 400, 'слишком простой пароль');
   assert.equal((await post('/auth/register', { login: 'wrongcode', password: 'secret-pass1', setupCode: 'nope' }, { jar: false })).status, 403, 'неверный код настройки');
-  assert.equal((await call('GET', '/auth/status')).needsAdmin, true);
+  assert.equal((await call('GET', '/auth/status')).needsAdmin, undefined, 'посторонним не сообщаем, что администратора ещё нет');
   const reg = await post('/auth/register', { login: 'Andrey', password: 'secret-pass1', name: 'Андрей', setupCode: 'test-setup-code' });
   assert.equal(reg.status, 200);
   assert.equal(reg.user.login, 'andrey');
   assert.equal(reg.user.admin, true, 'с кодом настройки — администратор');
-  assert.equal((await call('GET', '/auth/status')).needsAdmin, false, 'после назначения код больше не нужен');
+  assert.equal((await call('GET', '/auth/me')).needsAdmin, false, 'после назначения код больше не нужен');
   assert.ok(!JSON.stringify(reg).includes('secret-pass1'));
   assert.ok(!jarMap.has('gid'), 'после регистрации гостевая cookie удаляется');
   const stored = fs.readFileSync(process.env.DB_FILE).toString('latin1');
@@ -154,6 +154,8 @@ test('загрузка фото: только картинки до 2 МБ', asy
   const ok = await post('/uploads', { dataUrl: png });
   assert.match(ok.url, /^\/api\/uploads\/[a-f0-9]+\.png$/);
   assert.equal((await post('/uploads', { dataUrl: 'data:text/html;base64,PGI+' })).status, 400);
+  const fake = 'data:image/png;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64');
+  assert.equal((await post('/uploads', { dataUrl: fake })).status, 400, 'HTML под видом PNG не принимается');
   const gal = await call('GET', '/avatars/gallery');
   assert.ok(gal.items.length > 5);
 });
