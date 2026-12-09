@@ -60,8 +60,8 @@ function recentReplies(messages, n = 4) {
 }
 const openingOf = (t) => t.replace(/\[news:[a-f0-9]+\]/g, '').trim().split(/\s+/).slice(0, 3).join(' ').replace(/[,.!?…:;]+$/, '');
 
-/** Имена из анкеты: сам персонаж, питомец, друзья (первое слово — «Марина Петровна» → «Марина», «Петровна»). */
-const personNames = (p) => [p.pet?.name, ...(p.friends || []).flatMap((f) => String(f.name).split(/\s+/))].filter((n) => n && /^[А-ЯЁ]/.test(n));
+/** Имена из анкеты: питомец, друзья (первое слово — «Марина Петровна» → «Марина», «Петровна»). */
+const personNames = (p) => [p.pet?.name, ...(p.friends || []).map((f) => f.name)].flatMap((n) => String(n || '').split(/\s+/)).filter((n) => n && /^[А-ЯЁ]/.test(n));
 
 /** Кого из близких персонаж упоминал в двух последних ответах — чтобы не возвращаться к ним каждый раз. */
 function recentlyMentioned(p, messages) {

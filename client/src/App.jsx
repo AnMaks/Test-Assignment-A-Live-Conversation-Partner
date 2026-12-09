@@ -80,7 +80,16 @@ export default function App() {
   chRef.current = ch;
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('theme', theme); }, [theme]);
-  useEffect(() => { if (ch) document.title = `${ch.persona.name} · Живой собеседник`; }, [ch?.persona.name]);
+  useEffect(() => {
+    document.title = view === 'chat' && ch ? `${ch.persona.name} · Живой собеседник` : 'Живой собеседник — AI-собеседник, который помнит вас';
+  }, [view, ch?.persona.name]);
+  // Гость, который что-то написал: только ему потом есть смысл говорить «прошлый разговор удалён»
+  const guestTalked = Boolean(me && !me.user && ch?.messages.some((m) => m.role === 'user'));
+  useEffect(() => { if (guestTalked) localStorage.setItem('guest-talked', '1'); }, [guestTalked]);
+  // Пока открыто окно, с клавиатуры нельзя уйти на страницу под ним; после закрытия фокус возвращается на кнопку
+  const modalOpen = Boolean(auth || editor || help || (welcome && characters.length > 0) || (account && me?.user) || (settings && me?.user?.admin));
+  const lastFocus = useRef(null);
+  useEffect(() => { if (!modalOpen && lastFocus.current?.isConnected) lastFocus.current.focus({ preventScroll: true }); }, [modalOpen]);
 
   /** Окно входа/регистрации поверх приложения (гость может закрыть его и продолжить). */
   const openAuth = useCallback((mode = 'register', reason = null) => {
@@ -146,7 +155,9 @@ export default function App() {
     opened.current = new Set();
     api.bootstrap().then((r) => {
       setMe({ user: r.user, telegram: r.telegram, needsAdmin: r.needsAdmin });
-      if (r.guestLost) toast('Прошлый гостевой разговор удалён: без аккаунта переписка хранится 6 часов. Чтобы ничего не терялось, создайте аккаунт.', 'warn');
+      const talked = localStorage.getItem('guest-talked');
+      if (r.guestLost || r.user) localStorage.removeItem('guest-talked');
+      if (r.guestLost && talked) toast('Прошлый гостевой разговор удалён: без аккаунта переписка хранится 6 часов. Чтобы ничего не терялось, создайте аккаунт.', 'warn');
       setMeta(r.meta);
       apply(r);
       if (window.matchMedia('(max-width: 760px)').matches && !PROFILE_TABS.includes(HASH) && HASH !== 'chat') setMobileView('list');
@@ -276,7 +287,7 @@ export default function App() {
           {!fatal && admin && <button className="link" onClick={() => setSettings(true)}>{system.simulateFailure ? 'Выключить' : 'Подключить AI'}</button>}
         </div>
       )}
-      <div className="layout">
+      <div className="layout" inert={modalOpen} onFocusCapture={(e) => { lastFocus.current = e.target.closest('button'); }}>
         {!narrow && (
           <NavRail view={view} onView={onView} onCreate={() => setEditor({ mode: 'new' })} onSettings={admin ? () => setSettings(true) : null}
             theme={theme} onTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} unread={unreadTotal} user={me?.user} onAccount={onAccount} onHelp={() => setHelp(true)} />
@@ -358,7 +369,7 @@ export default function App() {
       </Suspense>
 
       <ConfirmHost />
-      <div className="toasts">{toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}</div>
+      <div className="toasts" role="status" aria-live="polite">{toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`} role={t.kind === 'error' ? 'alert' : undefined}>{t.text}</div>)}</div>
     </div>
   );
 }

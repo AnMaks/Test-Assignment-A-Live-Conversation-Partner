@@ -44,7 +44,7 @@ export default function HelpModal({ onClose, onRestartTour, guest, onRegister })
   }, [onClose]);
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal help" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Помощь">
+      <div className="modal help" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Помощь">
         <div className="modal-head">
           <HelpCircle size={22} className="accent" />
           <b>Помощь</b>

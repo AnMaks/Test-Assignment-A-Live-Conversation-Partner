@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util'; // тот же разбор, что у --env-file: кавычки, комментарии
 
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.env');
 // В тестах (node --test) окружение задают сами тесты — настоящие ключи из .env туда не попадают
@@ -11,17 +12,4 @@ if (!process.env.NODE_TEST_CONTEXT && fs.existsSync(file)) {
   for (const [k, v] of Object.entries(parseEnv(fs.readFileSync(file, 'utf8')))) {
     if (process.env[k] === undefined) process.env[k] = v; // переменные окружения важнее .env
   }
-}
-
-function parseEnv(text) {
-  const out = {};
-  for (const line of text.split(/\r?\n/)) {
-    const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)?\s*$/);
-    if (!m) continue;
-    let v = (m[2] || '').trim();
-    if (/^(["']).*\1$/.test(v)) v = v.slice(1, -1);
-    else v = v.replace(/\s+#.*$/, '');
-    out[m[1]] = v;
-  }
-  return out;
 }

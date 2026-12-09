@@ -49,7 +49,8 @@ test('бот: выбор персонажа, переписка общая с с
   const api = fakeApi();
   const u = accounts.userByChatId(777);
   await handleUpdate({ update_id: 2, callback_query: { id: 'q1', data: 'pick:vera', message: { chat: { id: 777 } } } }, api);
-  assert.match(api.sent().at(-1).text, /Теперь вы пишете <b>Вера Соколова<\/b>/);
+  assert.ok(api.sent().some((m) => /Теперь вы пишете <b>Вера Соколова<\/b>/.test(m.text)));
+  assert.match(api.sent().at(-1).text, /как зовут/, 'знакомство — отдельным сообщением');
 
   await handleUpdate(msg('Меня зовут Андрей, у меня собака Рекс'), api);
   const reply = api.sent().at(-1);

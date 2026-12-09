@@ -32,7 +32,7 @@ export default function Welcome({ characters, initialName = '', onOpen, onCreate
 
   return (
     <div className="modal-backdrop welcome-backdrop">
-      <div className="modal welcome" role="dialog" aria-label="Знакомство">
+      <div className="modal welcome" role="dialog" aria-modal="true" aria-label="Знакомство">
         <button className="icon-btn welcome-close" onClick={finish} aria-label="Пропустить знакомство" title="Пропустить"><X size={22} /></button>
         <div className="welcome-steps" aria-hidden="true"><span className={step === 0 ? 'on' : ''} /><span className={step === 1 ? 'on' : ''} /></div>
 

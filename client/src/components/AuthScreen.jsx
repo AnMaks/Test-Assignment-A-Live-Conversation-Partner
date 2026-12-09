@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { X, MessageCircle, Brain, BookOpen, UserRound } from 'lucide-react';
 import { api } from '../api.js';
 
-/** Вход и регистрация (окно поверх приложения). Администратором становится тот, кто ввёл код настройки из консоли сервера. */
 // Блок «Я владелец сайта» обычным посетителям не нужен и только путает: он виден на localhost
 // или по адресу с ?setup (владелец открывает его сам, код — в консоли сервера)
 const OWNER = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || new URLSearchParams(location.search).has('setup');
 
+/** Вход и регистрация (окно поверх приложения). Администратором становится тот, кто ввёл код настройки из консоли сервера. */
 export default function AuthScreen({ onDone, onClose, mode: initialMode = 'register', reason, overlay = false }) {
   const [mode, setMode] = useState(initialMode);
   const [form, setForm] = useState(() => ({ login: '', password: '', name: localStorage.getItem('myName') || '', setupCode: '' }));
@@ -31,7 +31,7 @@ export default function AuthScreen({ onDone, onClose, mode: initialMode = 'regis
           <li><UserRound size={18} /> У каждого аккаунта свои персонажи и чаты</li>
         </ul>
       </section>
-      <form className="auth-card" onSubmit={submit} onClick={(e) => e.stopPropagation()}>
+      <form className="auth-card" role="dialog" aria-modal="true" aria-label="Вход и регистрация" onSubmit={submit} onClick={(e) => e.stopPropagation()}>
         {onClose && <button type="button" className="icon-btn auth-close" onClick={onClose} aria-label="Закрыть" title="Продолжить как гость"><X size={22} /></button>}
         {reason && <div className="warn-box">{reason}</div>}
         <div className="small muted">{mode === 'register' ? 'Аккаунт сохраняет переписку, память и истории персонажей. Всё, о чём вы уже говорили как гость, перенесётся в него.' : 'Войдите, чтобы вернуться к своим персонажам. Гостевая переписка в существующий аккаунт не переносится.'}</div>

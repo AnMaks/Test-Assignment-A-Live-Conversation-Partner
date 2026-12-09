@@ -82,7 +82,7 @@ function Hero({ characters, onOpen, onCreate }) {
       <div key={cur.key} className="hero-slide anim" aria-live={playing ? 'off' : 'polite'}>
         <div className="hero-text">
           <span className="hero-kicker">{cur.kicker}</span>
-          <h1>{cur.title}</h1>
+          <h2>{cur.title}</h2>
           <p>{cur.text}</p>
           <button className="btn grad" onClick={cur.act}>{cur.cta} <ArrowRight size={17} /></button>
         </div>
@@ -138,13 +138,13 @@ function HowItWorks({ characters, onOpen }) {
   if (!c) return null;
   const items = [
     { Ico: Brain, title: 'Помнит вас', text: 'Имя, работу, питомца — всё, что вы рассказали. Запомненное видно и стирается одной кнопкой.', tab: 'memory', cta: 'Что помнит' },
-    { Ico: BookOpen, title: 'Живёт своей жизнью', text: 'Между разговорами у персонажа случаются события, и он сам о них рассказывает.', tab: 'stories', cta: 'Хроника' },
+    { Ico: BookOpen, title: 'Живёт своей жизнью', text: `Между разговорами у ${g(c, 'неё', 'него')} случаются события, и ${g(c, 'она сама', 'он сам')} о них рассказывает.`, tab: 'stories', cta: 'Хроника' },
     { Ico: Newspaper, title: 'Настоящие новости', text: 'Обсуждает свежие новости своего города, всегда со ссылкой на источник.', tab: 'news', cta: 'Новости' },
     { Ico: SlidersHorizontal, title: 'Подстраивается', text: 'Попросите короче или серьёзнее — стиль изменится, а характер останется прежним.', tab: 'adapt', cta: 'Стиль общения' },
   ];
   return (
     <section className="sec-how">
-      <div className="section-row"><h3>Чем {c.shortName} отличается от чат-бота</h3></div>
+      <div className="section-row"><h2>Чем {c.shortName} отличается от чат-бота</h2></div>
       <div className="how">
         {items.map(({ Ico, title, text, tab, cta }) => (
           <button key={tab} className="how-item" onClick={() => onOpen(c.id, { tab })}>
@@ -162,13 +162,13 @@ function HowItWorks({ characters, onOpen }) {
 /** «Ваши данные» (как «Privacy by default» у Kindroid): коротко и честно, что где хранится. */
 function Trust({ guest }) {
   const items = [
-    [Lock, guest ? 'Сейчас вы гость: переписка хранится на сервере 6 часов с последнего сообщения и пропадёт, если закрыть браузер. С аккаунтом — сохраняется.' : 'Переписка хранится только на этом сервере, в вашем аккаунте. Пароль — в виде хэша.'],
+    [Lock, guest ? 'Сейчас вы гость: разговор доступен, пока открыт браузер, и удаляется через 6 часов без сообщений. С аккаунтом он сохраняется.' : 'Переписка хранится только на этом сервере, в вашем аккаунте. Пароль — в виде хэша.'],
     [Eraser, 'Память, настроение, истории и весь чат можно сбросить в профиле персонажа в любой момент.'],
     [Bot, 'Персонажи — это AI: истории из их жизни — вымысел и помечены в чате, а новости — настоящие, с источником.'],
   ];
   return (
     <section className="trust">
-      <div className="trust-head"><ShieldCheck size={22} /><h3>Ваши данные под контролем</h3></div>
+      <div className="trust-head"><ShieldCheck size={22} /><h2>Ваши данные под контролем</h2></div>
       <ul>{items.map(([Ico, t]) => <li key={t}><Ico size={17} /><span>{t}</span></li>)}</ul>
     </section>
   );
@@ -191,7 +191,7 @@ function Intro({ characters, onOpen }) {
         <button className="btn grad big intro-cta" onClick={start}>{talked ? 'Продолжить разговор' : 'Начать разговор'} <ArrowRight size={18} /></button>
         <span className="small muted">Без регистрации. Аккаунт понадобится, только чтобы сохранить разговор.</span>
       </div>
-      <button className="intro-meet" onClick={start} aria-label={`Написать: ${c.name}`}>
+      <button className="intro-meet" onClick={start}>
         {c.photo ? <img {...photoProps(c.photo, '(max-width: 760px) 96px, 300px')} alt="" fetchPriority="high" /> : <Avatar name={c.name} size={120} />}
         <span className="intro-meet-text">
           <span className="small">Знакомьтесь</span>
@@ -210,7 +210,7 @@ function Card({ c, fav, onFav, onOpen }) {
       <div className="card-photo">
         {c.photo ? <img {...photoProps(c.photo, '(max-width: 760px) 50vw, 240px')} alt={c.name} loading="lazy" decoding="async" /> : <Avatar name={c.name} size={120} />}
         <span className="card-shade" />
-        <span className="card-mood" title="настроение сейчас">{c.mood.emoji} {c.mood.label}</span>
+        <span className="card-mood" title={`Настроение сейчас: ${c.mood.label}`}>{c.mood.emoji}<span className="card-mood-text"> {c.mood.label}</span></span>
         <button className={`card-fav ${fav ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); onFav(c.id); }} aria-label={fav ? 'Убрать из избранного' : 'В избранное'} title={fav ? 'Убрать из избранного' : 'В избранное'}><Heart size={18} fill={fav ? 'currentColor' : 'none'} /></button>
         {c.untold > 0 && <span className="badge-new card-new">Новое: {c.untold}</span>}
         <div className="card-over">
@@ -267,7 +267,7 @@ export default function Discover({ characters, onOpen, onCreate, guest, onRegist
 
         <section className="sec-chars">
           <div className="section-row">
-            <h3>Персонажи</h3>
+            <h2>Персонажи</h2>
             {many && (
               <label className="search discover-search">
                 <Search size={18} />
@@ -307,7 +307,7 @@ export default function Discover({ characters, onOpen, onCreate, guest, onRegist
         <Trust guest={guest} />
 
         <section className="faq-section">
-          <div className="section-row"><h3>Частые вопросы</h3><button className="link" onClick={onHelp}><HelpCircle size={16} /> Вся помощь</button></div>
+          <div className="section-row"><h2>Частые вопросы</h2><button className="link" onClick={onHelp}><HelpCircle size={16} /> Вся помощь</button></div>
           <Faq />
         </section>
       </div>

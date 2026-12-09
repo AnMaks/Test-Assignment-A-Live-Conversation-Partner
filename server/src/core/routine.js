@@ -40,7 +40,9 @@ export function currentRoutine(persona, date = new Date()) {
   const G = (f, m) => (persona.gender === 'm' ? m : f);
   let r;
 
-  if ((hour >= sleep && hour < wake) || (sleep === 0 && hour === 0)) {
+  if (hour < sleep) {
+    r = { activity: 'ночь, ещё не спишь', busy: 0.3, hint: `Глубокая ночь, но ты ещё не ${G('легла', 'лёг')}: тихий, неспешный разговор.` };
+  } else if (hour < wake) {
     r = { activity: 'спишь (тебя разбудило уведомление)', busy: 0.9, asleep: true, hint: `Ты ${G('сонная', 'сонный')}: отвечай очень коротко, можно сказать, что ${G('проснулась', 'проснулся')} от сообщения и скоро снова спать.` };
   } else if (hour < wake + 2) {
     r = { activity: `только ${G('проснулась', 'проснулся')}, утро, кофе`, busy: 0.3, hint: `Утро: ещё не до конца ${G('проснулась', 'проснулся')}, фразы покороче.` };
@@ -52,6 +54,8 @@ export function currentRoutine(persona, date = new Date()) {
     r = { activity: 'обед', busy: 0.2, hint: 'Обеденный перерыв: можно поболтать.' };
   } else if (!weekend && hour < 18) {
     r = { activity: `работаешь (${job})`, busy: 0.5, hint: 'Рабочее время: можно упомянуть, над чем сейчас сидишь.' };
+  } else if (weekend && hour < 18) {
+    r = { activity: `выходной, днём ${G('свободна', 'свободен')}`, busy: 0.2, hint: 'Выходной день: можно спокойно болтать.' };
   } else if (habit && hour < 23) {
     r = { activity: `вечер, по плану: ${habit}`, busy: 0.6, hint: 'У тебя вечерние планы: отвечаешь не сразу и коротко, можешь упомянуть, где ты.' };
   } else if (hour < 23) {

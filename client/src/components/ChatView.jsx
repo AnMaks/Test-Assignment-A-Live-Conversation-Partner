@@ -195,7 +195,7 @@ export default function ChatView({ ch, meta, pending, onSend, onRate, onRetry, o
   const quick = !text.trim() && !pending && !hiddenIds.size && messages.length > 0 ? suggestions(ch) : [];
 
   const typingMore = hiddenIds.size > 0;
-  const status = pending === 'reply' || pending === 'open' || typingMore ? 'печатает…' : pending === 'skip' ? 'проходит день…' : `в сети · ${ch.mood.emoji} ${ch.mood.label}`;
+  const status = pending === 'reply' || pending === 'open' || typingMore ? 'печатает…' : pending === 'skip' ? 'проходит день…' : <>в сети · {ch.mood.emoji}<span className="status-mood"> {ch.mood.label}</span></>;
   const typingNow = pending === 'reply' || pending === 'open' || pending === 'skip' || typingMore;
 
   // Разделители дат и группировка подряд идущих сообщений (хвостик только у последнего)
@@ -267,7 +267,7 @@ export default function ChatView({ ch, meta, pending, onSend, onRate, onRetry, o
             <button className="icon-btn" onClick={() => { clearNewsDraft(); setText(''); }} aria-label="Отменить"><X size={20} /></button>
           </div>
         )}
-        {userMsgs < 2 && !pending && <div className="ai-note small">{persona.shortName} — AI-персонаж и может ошибаться. Истории из жизни — вымысел, новости — со ссылкой на источник.</div>}
+        {userMsgs < 2 && !pending && <div className="ai-note small">{persona.shortName} — AI-персонаж и может ошибаться.<span className="more"> Истории из жизни — вымысел, новости — со ссылкой на источник.</span></div>}
         <form onSubmit={submit} className="composer" onClick={(e) => e.stopPropagation()}>
           <button type="button" className={`bot-btn ${menu ? 'on' : ''}`} onClick={() => setMenu(!menu)} title="Команды: стиль общения и «прошёл день»">
             <Menu size={18} strokeWidth={2.4} />

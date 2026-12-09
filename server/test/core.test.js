@@ -221,7 +221,9 @@ test('шаблоны ассистента, markdown и лишние эмодзи
   assert.equal(scrub('Ну да. Если тебе нужна помощь, обращайся.'), 'Ну да.');
   assert.equal(scrub('**Важно**: - раз'), 'Важно: - раз');
   assert.equal(scrub('ура 🎉🎉 праздник 😀'), 'ура 🎉 праздник');
-  assert.equal(scrub('Чем ещё могу помочь?'), 'Чем ещё могу помочь?', 'если удалить нечего оставить — текст не пропадает');
+  assert.deepEqual(humanize('да, бывает||Чем ещё могу помочь?'), ['да, бывает'], 'шаблон отдельным сообщением убирается');
+  assert.deepEqual(humanize('Чем ещё могу помочь?'), ['Чем ещё могу помочь?'], 'если больше ничего нет — текст не пропадает');
+  assert.equal(scrub('«Идиот» или «Бесы»'), '«Идиот» или «Бесы»', 'кавычки названий на месте');
 });
 
 test('третий вопрос подряд в конце ответа убирается', () => {
@@ -255,4 +257,50 @@ test('план дня: смены в кофейне только по выход
 test('имена близких — с большой буквы, обычные слова не трогаем', async () => {
   const { capitalizeNames } = await import('../src/core/humanize.js');
   assert.equal(capitalizeNames('пиксель спит, у пикселя миска, маринад с мариной', ['Пиксель', 'Марина']), 'Пиксель спит, у Пикселя миска, маринад с Мариной');
+});
+
+test('humanize: вопрос убирается, а источник новости остаётся', () => {
+  const recent = ['а?', 'б?'];
+  assert.deepEqual(limitQuestions(['Видела новость про мост. Слышал? [news:abcdef12]'], recent), ['Видела новость про мост. [news:abcdef12]']);
+  assert.deepEqual(limitQuestions(['Ну бывает. Как дела? 😄'], recent), ['Ну бывает.']);
+  assert.deepEqual(limitQuestions(['мост закрыли', 'слышал? [news:abcdef12]'], recent), ['мост закрыли [news:abcdef12]']);
+  assert.deepEqual(limitQuestions(['стоит 3.5 тысячи. берём?'], recent), ['стоит 3.5 тысячи.'], 'числа не рвутся');
+});
+
+test('capitalizeNames: обычные слова не трогает, скобки в имени не ломают ответ', async () => {
+  const { capitalizeNames } = await import('../src/core/humanize.js');
+  assert.equal(capitalizeNames('если дашь совет, спрошу дашу про пиксели', ['Даша', 'Пиксель']), 'если дашь совет, спрошу Дашу про пиксели');
+  assert.equal(capitalizeNames('барсик спит, у барсика миска', ['Барсик']), 'Барсик спит, у Барсика миска');
+  assert.equal(capitalizeNames('читаю роман', ['Роман']), 'читаю роман');
+  assert.equal(capitalizeNames('привет', ['Пушок (кот)', 'Ира(Ирина']), 'привет');
+});
+
+test('распорядок: ночью не утро, днём в выходной не вечер', () => {
+  const vera = BUILTIN.vera.persona;
+  assert.match(currentRoutine(vera, new Date('2026-12-09T00:30:00+03:00')).activity, /ночь, ещё не спишь/);
+  assert.equal(currentRoutine(vera, new Date('2026-12-09T03:00:00+03:00')).asleep, true);
+  const teacher = { gender: 'm', timezone: 'Europe/Moscow', occupation: 'учитель', habits: ['по субботам — бассейн'] };
+  assert.match(currentRoutine(teacher, new Date('2026-12-12T12:00:00+03:00')).activity, /выходной, днём свободен/);
+  assert.match(currentRoutine(teacher, new Date('2026-12-12T20:00:00+03:00')).activity, /бассейн/);
+  assert.equal(currentRoutine(teacher, new Date('2026-12-09T00:30:00+03:00')).asleep, true);
+});
+
+test('офлайн-режим: на «что делаешь?» отвечает по распорядку, а не общей фразой', async () => {
+  const { mockReply } = await import('../src/llm/mock.js');
+  const routine = { activity: 'работаешь (учитель)', busy: 0.5 };
+  assert.match(mockReply({ kind: 'reply', persona: BUILTIN.vera.persona, userText: 'привет, что делаешь?', routine }), /работаю \(учитель\)/);
+});
+
+test('humanize: мат смягчается, перенос строки рядом с «||» тоже делит сообщения', async () => {
+  const { humanize } = await import('../src/core/humanize.js');
+  assert.deepEqual(humanize('это кайф и пиздец одновременно'), ['это кайф и жесть одновременно']);
+  assert.deepEqual(humanize('Бля, забыла зонт. употребляла кофе'), ['Блин, забыла зонт. употребляла кофе']);
+  assert.deepEqual(humanize('ну привет, Олег\nя сейчас у Лёши||а ты как?'), ['ну привет, Олег', 'я сейчас у Лёши', 'а ты как?']);
+});
+
+test('офлайн-режим: имя — знакомство, а плохая новость не «интересна»', async () => {
+  const { mockReply } = await import('../src/llm/mock.js');
+  const say = (userText, analysis) => mockReply({ kind: 'reply', persona: BUILTIN.vera.persona, userText, analysis });
+  assert.match(say('привет, я Олег', { newFacts: ['Зовут Олег'] }), /Олег, приятно познакомиться/);
+  assert.doesNotMatch(say('я сегодня уволился, страшновато', { newFacts: ['Сегодня уволился'], tone: 'sad' }), /интересно|Запомню/);
 });

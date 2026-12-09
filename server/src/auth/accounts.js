@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DATA_DIR, Store } from '../store/store.js';
+import { migrateState } from '../core/initialState.js';
 import { getDb, closeDb, tx } from '../store/db.js';
 
 const LEGACY_FILE = () => process.env.ACCOUNTS_FILE || path.join(DATA_DIR, 'accounts.json');
@@ -71,10 +72,11 @@ export function isAdmin(u) {
   const list = adminLogins();
   return !list.length || list.includes(u.login);
 }
+/** Все ли места администраторов заняты: без ADMIN_LOGIN — одно, с ним — по одному на каждый логин из списка. */
 const hasAdmin = () => {
   const list = adminLogins();
-  const rows = db().prepare('SELECT login FROM users WHERE admin = 1').all();
-  return rows.some((x) => !list.length || list.includes(x.login));
+  const admins = db().prepare('SELECT login FROM users WHERE admin = 1').all().map((x) => x.login);
+  return list.length ? list.every((l) => admins.includes(l)) : admins.length > 0;
 };
 /** Логин из ADMIN_LOGIN зарегистрировать без кода нельзя — иначе его «займёт» первый встречный. */
 const reserved = (l) => adminLogins().includes(l);
@@ -86,8 +88,15 @@ export function adminSetupCode() {
   setupCode ||= String(process.env.ADMIN_SETUP_CODE || '').trim() || crypto.randomBytes(4).toString('hex').match(/.{4}/g).join('-');
   return setupCode;
 }
-/** Нужно ли интерфейсу спрашивать код настройки. */
-export const needsAdmin = () => !hasAdmin();
+/** Предлагать ли этому аккаунту ввести код настройки. */
+export const canClaimAdmin = (u) => !hasAdmin() && !isAdmin(u) && (!adminLogins().length || reserved(u.login));
+/** Код одноразовый. Если в ADMIN_LOGIN остались незанятые логины, для следующего печатается новый. */
+function afterAdminAdded(uid) {
+  setupCode = null;
+  importLegacyState(uid);
+  const next = adminSetupCode();
+  if (next && !process.env.NODE_TEST_CONTEXT) console.log(`\n  Код настройки для следующего администратора из ADMIN_LOGIN: ${next}\n`);
+}
 
 function checkSetupCode(code) {
   const want = adminSetupCode();
@@ -104,8 +113,7 @@ export function claimAdmin(uid, code) {
   if (hasAdmin()) throw err(409, 'Администратор уже назначен');
   if (!checkSetupCode(code)) throw err(403, 'Неверный код настройки. Он напечатан в консоли сервера при запуске');
   db().prepare('UPDATE users SET admin = 1 WHERE id = ?').run(uid);
-  setupCode = null;
-  importLegacyState(uid);
+  afterAdminAdded(uid);
   return byId(uid);
 }
 
@@ -115,13 +123,13 @@ export function claimAdmin(uid, code) {
  */
 function importLegacyState(uid) {
   const src = LEGACY_STATE();
-  const file = stateFile(uid);
-  if (!fs.existsSync(src) || fs.existsSync(file)) return false;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.copyFileSync(src, file);
-  stores.delete(uid);
-  try { fs.renameSync(src, src + '.imported'); } catch { /* файл занят — не страшно, копия уже есть */ }
-  return true;
+  // Только самому первому администратору: второму из ADMIN_LOGIN чужая переписка ни к чему
+  if (!fs.existsSync(src) || db().prepare('SELECT COUNT(*) AS n FROM users WHERE admin = 1').get().n > 1) return;
+  try {
+    // Чаты, которые администратор уже начал в своём аккаунте, не затираем
+    adoptGuestState(uid, migrateState(JSON.parse(fs.readFileSync(src, 'utf8'))));
+    fs.renameSync(src, src + '.imported');
+  } catch (e) { console.error('[accounts] старая переписка не перенесена:', e.message); }
 }
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -163,7 +171,7 @@ export function register({ login, password, name, setupCode: code } = {}) {
     if (/UNIQUE/i.test(e.message)) throw err(409, 'Такой логин уже занят');
     throw e;
   }
-  if (admin) { setupCode = null; importLegacyState(id); }
+  if (admin) afterAdminAdded(id);
   return byId(id);
 }
 
@@ -229,7 +237,7 @@ export function storeFor(uid) {
 }
 
 /**
- * Перенести переписку гостя в аккаунт. Чат гостя берётся, если в аккаунте у этого персонажа
+ * Перенести переписку гостя (или старую, до аккаунтов) в аккаунт. Чат гостя берётся, если в аккаунте у этого персонажа
  * ещё нет своей переписки (например, у первого аккаунта уже есть перенесённая старая история).
  * @returns {number} сколько чатов перенесено
  */

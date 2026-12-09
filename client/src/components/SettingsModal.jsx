@@ -73,7 +73,7 @@ export default function SettingsModal({ onClose, onSaved, system, onToggleFailur
 
   return (
     <div className="modal-backdrop" onClick={saving ? undefined : onClose}>
-      <div className="modal settings" onClick={(e) => e.stopPropagation()}>
+      <div className="modal settings" role="dialog" aria-modal="true" aria-label="Настройки AI" onClick={(e) => e.stopPropagation()}>
         <header className="modal-head">
           <button className="icon-btn" onClick={onClose} aria-label="Закрыть"><X size={22} /></button>
           <b>Настройки AI</b>

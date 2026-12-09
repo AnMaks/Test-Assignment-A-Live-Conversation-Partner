@@ -54,9 +54,11 @@ function referenced(files) {
     try {
       const st = fs.statSync(f);
       if (st.isDirectory()) return fs.readdirSync(f).forEach((x) => scan(path.join(f, x)));
-      if (!f.endsWith('.json')) return;
+      if (!/\.json|\.bak$/.test(path.basename(f))) return; // и отложенные копии: state.<время>.bak, state.json.imported
       for (const m of fs.readFileSync(f, 'utf8').matchAll(/\/api\/uploads\/([a-f0-9]{16}\.(?:png|jpg|webp))/g)) names.add(m[1]);
-    } catch { /* файла нет — пропускаем */ }
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e; // файл есть, но не читается — решать, что его фото не нужны, нельзя
+    }
   };
   files.forEach(scan);
   return names;
@@ -72,7 +74,11 @@ export function cleanupUploads(dir, sources, { minAgeMs = 24 * 3600_000 } = {}) 
   let removed = 0;
   let files;
   try { files = fs.readdirSync(dir); } catch { return 0; }
-  const keep = referenced(sources);
+  let keep;
+  try { keep = referenced(sources); } catch (e) {
+    console.warn('[uploads] очистка отложена, не удалось прочитать данные:', e.message);
+    return 0;
+  }
   for (const f of files) {
     if (keep.has(f)) continue;
     const p = path.join(dir, f);

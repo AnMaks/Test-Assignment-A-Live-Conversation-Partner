@@ -123,7 +123,7 @@ function setSession(req, res, token) {
   addCookie(res, `${GUEST}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`); // гость больше не нужен
 }
 const clearSession = (res) => addCookie(res, `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
-const me = (u) => ({ user: accounts.publicUser(u), telegram: telegramStatus({ admin: accounts.isAdmin(u) }), ...(u ? { needsAdmin: accounts.needsAdmin() } : {}) });
+const me = (u) => ({ user: accounts.publicUser(u), telegram: telegramStatus({ admin: accounts.isAdmin(u) }), ...(u ? { needsAdmin: accounts.canClaimAdmin(u) } : {}) });
 
 app.post('/api/auth/register', registerLimiter, (req, res) => {
   try {
@@ -259,7 +259,7 @@ app.get('/api/characters/:id/news', async (req, res) => {
 
 // Создание своего персонажа (сюжеты придумывает AI, без него — шаблон)
 app.post('/api/characters', aiLimiter({ heavy: true }), wrap(async (req) => serialized(() => createCharacter(req.store, req.body || {}))));
-app.put('/api/characters/:id', aiLimiter(), wrap(async (req) => serialized(() => updateCharacter(req.store, req.params.id, req.body || {}, { regenerateArcs: Boolean(req.body?.regenerateArcs) }))));
+app.put('/api/characters/:id', (req, res, next) => aiLimiter({ heavy: Boolean(req.body?.regenerateArcs) })(req, res, next), wrap(async (req) => serialized(() => updateCharacter(req.store, req.params.id, req.body || {}, { regenerateArcs: Boolean(req.body?.regenerateArcs) }))));
 app.delete('/api/characters/:id', async (req, res) => {
   try {
     await serialized(async () => deleteCharacter(req.store, req.params.id));
@@ -331,9 +331,12 @@ app.get('/sitemap.xml', (req, res) => res.type('application/xml').send(
 
 const dist = path.resolve(__dirname, '../../client/dist');
 // Превью ссылок требует полных адресов: og:image делаем абсолютным, canonical и og:url добавляем (Vite их не пропустил бы)
-let indexHtml = null;
+let indexHtml = null, indexMtime = 0;
 const sendIndex = (req, res) => {
-  indexHtml ??= fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+  // После новой сборки имена файлов в assets меняются — перечитываем, если файл обновился
+  const file = path.join(dist, 'index.html');
+  const { mtimeMs } = fs.statSync(file);
+  if (mtimeMs !== indexMtime) { indexHtml = fs.readFileSync(file, 'utf8'); indexMtime = mtimeMs; }
   const base = siteUrl(req);
   res.setHeader('Cache-Control', 'no-cache');
   res.type('html').send(indexHtml

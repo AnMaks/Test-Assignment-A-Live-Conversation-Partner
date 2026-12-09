@@ -22,7 +22,7 @@ const bubbles = (parts) => {
   return (xs.length > 3 ? [...xs.slice(0, 2), xs.slice(2).join(' ')] : xs).join('\n||\n');
 };
 // Распорядок описан для промпта («работаешь», «спишь») — в устах персонажа нужно от первого лица
-const firstPerson = (a) => a.replace(/спишь \(тебя разбудило уведомление\)/, 'вообще-то сплю').replace(/работаешь/, 'работаю').replace(/собираешься/, 'собираюсь');
+const firstPerson = (a) => a.replace(/спишь \(тебя разбудило уведомление\)/, 'вообще-то сплю').replace(/работаешь/, 'работаю').replace(/собираешься/, 'собираюсь').replace(/не спишь/, 'не сплю').replace(/по плану: /, '');
 const q = (title) => (/^[«"]/.test(title) ? title : `«${title}»`);
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -51,9 +51,9 @@ export function mockReply(ctx) {
 
 function intro(p) {
   if (!p) return 'Привет! Давай знакомиться: как тебя зовут?';
-  const pet = p.pet?.name ? `, со мной живёт ${p.pet.name}` : '';
-  const where = p.district ? `${p.city}, ${p.district}` : p.city;
-  return `Привет! Я ${p.shortName || p.name} — ${lc(p.occupation || 'просто человек')}, живу: ${where}${pet}. Давай знакомиться: как тебя зовут?`;
+  const job = lc(String(p.occupation || 'просто человек').split(/[;,(]/)[0].trim());
+  const pet = p.pet?.name ? ` Со мной живёт ${p.pet.name}.` : '';
+  return `Привет! Я ${p.shortName || p.name}, ${job}. Мой город — ${p.city}.${pet}\n||\nА тебя как зовут?`;
 }
 
 function opener({ persona: p, mood, event, news, userFacts = [], hoursAway, routine, weather }) {
@@ -78,7 +78,9 @@ function reply({ persona: p, userText = '', mood, analysis = {}, userFacts = [],
   const short = (style.verbosity ?? 0.5) < 0.35 || userText.trim().length < 12 || (routine?.busy ?? 0) >= 0.75;
 
   if (analysis.styleFeedback?.length) out.push(`${G(p, 'Поняла', 'Понял')}, учту. Но характер свой не переделаю, сразу говорю 🙂`);
-  if (analysis.newFacts?.length) {
+  const name = analysis.newFacts?.map((f) => /^зовут\s+(\S+)/i.exec(f)?.[1]).find(Boolean);
+  if (name) out.push(`${name}, приятно познакомиться`);
+  else if (analysis.newFacts?.length && analysis.tone !== 'sad') {
     out.push(pick([`Запомню: ${lc(analysis.newFacts[0])}.`, `О, ${lc(analysis.newFacts[0])} — это интересно.`]));
   }
   if (analysis.tone === 'sad') out.push('Мне кажется, тебе сейчас непросто — или я ошибаюсь? Если хочешь, расскажи.');
@@ -102,14 +104,14 @@ function reply({ persona: p, userText = '', mood, analysis = {}, userFacts = [],
         `Ничего особенного — ${p?.city ? `в ${p.city === 'Санкт-Петербург' ? 'Питере' : 'городе'}` : 'тут'} всё как всегда.`,
       ]));
     }
+  } else if (routine && /(что|чем) (ты )?(сейчас |сегодня )?(делаешь|занят|занята|занимаешься)|ты где|чем заним/.test(t)) {
+    out.push(`да вот: ${firstPerson(routine.activity)}`);
+    if (routine.busy >= 0.6) out.push('так что отвечаю урывками, не обижайся');
   } else if (/\?$/.test(userText.trim()) && !out.length) {
     out.push(pick([
       'Хм, не знаю точно. Не хочу придумывать — могу только поделиться своим мнением.',
-      `Хороший вопрос. Честно — не ${G(p, 'уверена', 'уверен')}, но мне кажется, тут всё зависит от деталей.`,
+      `Честно — не ${G(p, 'уверена', 'уверен')}, но мне кажется, тут всё зависит от деталей.`,
     ]));
-  } else if (routine && /(что|чем) (ты )?(сейчас |вечером |завтра |сегодня )?(делаешь|занят|занята|занимаешься)|ты где|чем заним/.test(t)) {
-    out.push(`да вот: ${firstPerson(routine.activity)}`);
-    if (routine.busy >= 0.6) out.push('так что отвечаю урывками, не обижайся');
   } else if (/^(ага|угу|да|ну да|ок|окей|понятно|ясно|ладно|хм+|ахах+|хах+)[.!)]*$/i.test(t.trim())) {
     out.push(pick(['ну вот', 'ага 🙂', 'вот-вот', 'ахах, да']));
   } else if (!out.length) {

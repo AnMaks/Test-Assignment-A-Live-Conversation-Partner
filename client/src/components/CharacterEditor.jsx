@@ -115,7 +115,7 @@ export default function CharacterEditor({ initial, temperaments, onClose, onSave
   const busy = Boolean(stage);
   return (
     <div className="modal-backdrop" onClick={busy ? undefined : onClose}>
-      <form className="modal editor" onSubmit={save} onClick={(e) => { e.stopPropagation(); setPicker(null); }}>
+      <form className="modal editor" role="dialog" aria-modal="true" aria-label="Анкета персонажа" onSubmit={save} onClick={(e) => { e.stopPropagation(); setPicker(null); }}>
         <header className="modal-head">
           <button type="button" className="icon-btn" onClick={onClose} disabled={busy} aria-label="Закрыть"><X size={22} /></button>
           <b>{editing ? 'Изменить персонажа' : 'Новый персонаж'}</b>

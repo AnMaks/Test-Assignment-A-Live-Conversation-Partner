@@ -113,7 +113,7 @@ test('свой персонаж: создаётся без ключей (шаб�
   assert.ok(c.character.stories.arcs.length >= 3);
 
   const open = await post(`/characters/${id}/open`);
-  assert.match(open.opener.text, /Игорь/);
+  assert.match(open.openers.map((m) => m.text).join(' '), /Игорь/);
   await post(`/characters/${id}/chat`, { text: 'Меня зовут Оля' });
   const vera = await call('GET', '/characters/vera/state');
   assert.ok(!vera.character.memory.user.some((f) => f.text === 'Зовут Оля'), 'память у каждого персонажа своя');

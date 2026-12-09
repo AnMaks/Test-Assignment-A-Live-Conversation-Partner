@@ -13,7 +13,7 @@ process.env.UPLOADS_DIR = path.join(tmp, 'uploads');
 process.env.DB_FILE = path.join(tmp, 'app.db');
 process.env.USERS_DIR = path.join(tmp, 'users');
 process.env.ADMIN_SETUP_CODE = 'sec-setup-code';
-process.env.ADMIN_LOGIN = 'owner';
+process.env.ADMIN_LOGIN = 'owner,partner';
 process.env.RATE_REGISTER_PER_IP = '50';
 process.env.RATE_UPLOADS_PER_HOUR = '3';
 process.env.TELEGRAM_BOT_TOKEN = '';
@@ -22,7 +22,7 @@ process.env.LLM_FALLBACKS = '';
 process.env.NEWS_LIVE = '0';
 for (const k of ['GROQ_API_KEY', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'CUSTOM_API_KEY']) delete process.env[k];
 // «Старая переписка владельца», сделанная до появления аккаунтов
-fs.writeFileSync(process.env.STATE_FILE, JSON.stringify({ secretMarker: 'личная-переписка-владельца', characters: {} }));
+fs.writeFileSync(process.env.STATE_FILE, JSON.stringify({ messages: [{ id: 'old1', role: 'user', text: 'личная-переписка-владельца', ts: '2026-01-01T10:00:00.000Z', status: 'ok' }] }));
 
 const { app } = await import('../src/index.js');
 let server, root;
@@ -68,6 +68,13 @@ test('S-1/S-2: логин из ADMIN_LOGIN нельзя занять, стара
   assert.equal(reg.user.admin, true);
   assert.equal(leaked(), true, 'переписка до аккаунтов перенесена администратору');
   assert.ok(!fs.existsSync(process.env.STATE_FILE), 'исходный файл больше не раздаётся');
+  // Второй логин из ADMIN_LOGIN: сначала обычная регистрация закрыта, с кодом — администратор, но без чужой переписки
+  const partner = agent();
+  assert.equal((await partner('POST', '/api/auth/register', { login: 'partner', password: 'partner-pass-1' })).status, 403);
+  const reg2 = await partner('POST', '/api/auth/register', { login: 'partner', password: 'partner-pass-1', setupCode: 'sec-setup-code' });
+  assert.equal(reg2.user?.admin, true, 'второй администратор из списка тоже может зарегистрироваться');
+  const mine = await partner('GET', '/api/characters/vera/state');
+  assert.ok(!mine.text.includes('личная-переписка-владельца'));
   const status = await stranger('GET', '/api/auth/status');
   assert.equal(status.needsAdmin, undefined);
   assert.equal(status.hasUsers, undefined);
@@ -116,6 +123,22 @@ test('cleanupUploads: удаляются только старые файлы, �
   fs.writeFileSync(path.join(refs, 'state.json'), JSON.stringify({ photo: '/api/uploads/bbbbbbbbbbbbbbbb.png' }));
   assert.equal(cleanupUploads(dir, [refs]), 1);
   assert.deepEqual(fs.readdirSync(dir).sort(), ['bbbbbbbbbbbbbbbb.png', 'cccccccccccccccc.png']);
+});
+
+test('старая переписка переносится и тому, кто ввёл код уже в «Аккаунте»', async () => {
+  const accounts = await import('../src/auth/accounts.js');
+  const { closeDb } = await import('../src/store/db.js');
+  const saved = { ...process.env };
+  closeDb(); accounts._resetAccounts();
+  Object.assign(process.env, { DB_FILE: path.join(tmp, 'b.db'), USERS_DIR: path.join(tmp, 'users-b'), STATE_FILE: path.join(tmp, 'b-state.json'), ADMIN_LOGIN: '' });
+  try {
+    fs.writeFileSync(process.env.STATE_FILE, JSON.stringify({ messages: [{ id: 'o', role: 'user', text: 'старый чат', ts: '2026-01-01T10:00:00.000Z', status: 'ok' }] }));
+    const u = accounts.register({ login: 'later', password: 'later-pass-12' });
+    accounts.storeFor(u.id).update((s) => { s.activeId = 'vera'; }); // чат уже открывали — файл состояния есть
+    assert.equal(accounts.claimAdmin(u.id, 'sec-setup-code').storedAdmin, true);
+    assert.equal(accounts.storeFor(u.id).state.characters.vera.messages[0].text, 'старый чат');
+    assert.ok(fs.existsSync(process.env.STATE_FILE + '.imported'));
+  } finally { accounts._resetAccounts(); Object.assign(process.env, saved); }
 });
 
 test('robots.txt и sitemap.xml — настоящие файлы, а не главная страница', async () => {

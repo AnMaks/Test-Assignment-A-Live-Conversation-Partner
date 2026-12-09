@@ -43,7 +43,7 @@ export default function AccountModal({ me, setMe, onClose, onLogout, onResetAll,
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal account" onClick={(e) => e.stopPropagation()}>
+      <div className="modal account" role="dialog" aria-modal="true" aria-label="Аккаунт" onClick={(e) => e.stopPropagation()}>
         <header className="modal-head">
           <b>Аккаунт</b><span className="grow" />
           <button className="icon-btn" onClick={onClose} aria-label="Закрыть"><X size={22} /></button>

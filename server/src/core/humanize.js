@@ -22,16 +22,20 @@ const CLICHES = [
   /^(конечно|безусловно|разумеется)[!,]\s*/gim,
 ];
 
+// Мат запрещён промптом, но модели иногда срываются: самые частые слова заменяем мягкими
+const SWEARS = [[/(?<!\p{L})пиздец(?!\p{L})/giu, 'жесть'], [/(?<!\p{L})бля(?:ть|дь)?(?!\p{L})/giu, 'блин'], [/(?<!\p{L})(?:охуе|ахуе)(?:нно|ть)(?!\p{L})/giu, 'офигеть'], [/(?<!\p{L})на ?хуй(?!\p{L})/giu, 'нафиг']];
+
 const EMOJI = /\p{Extended_Pictographic}(️|‍\p{Extended_Pictographic})*/gu;
 
-/** Убрать шаблоны, markdown и лишние эмодзи из одного сообщения. */
+/** Убрать шаблоны, markdown и лишние эмодзи из одного сообщения. Пустая строка — сообщение целиком было шаблоном. */
 export function scrub(text) {
   const before = String(text || '');
   let t = before
     .replace(/\*\*|__|^#{1,6}\s+/gm, '')
     .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '') // маркеры списков
-    .replace(/^\s*["«](.*)["»]\s*$/s, '$1'); // весь ответ в кавычках
+    .replace(/^\s*["«]([^"«»]*)["»]\s*$/, '$1'); // весь ответ в кавычках
   for (const re of CLICHES) t = t.replace(re, '');
+  for (const [re, soft] of SWEARS) t = t.replace(re, (m) => (/^[А-ЯЁ]/.test(m) ? soft[0].toUpperCase() + soft.slice(1) : soft));
   // Модели иногда «проскакивают» на другой язык посреди русской фразы (иероглифы, хангыль, кана) — убираем
   t = t.replace(/[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]+/gu, '');
   // Не больше одного эмодзи на сообщение
@@ -40,7 +44,7 @@ export function scrub(text) {
   t = t.replace(/[ \t]{2,}/g, ' ').replace(/\s+([,.!?…])/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
   // Первая буква после удалённой фразы — заглавная, если так было в оригинале
   if (t && /^[А-ЯЁA-Z]/.test(before.trim()) && /^[а-яёa-z]/.test(t)) t = t[0].toUpperCase() + t.slice(1);
-  return t || before.trim();
+  return t;
 }
 
 const sentences = (t) => t.match(/[^.!?…]+(?:[.!?…]+|$)\s*/g)?.map((s) => s.trim()).filter(Boolean) || [t];
@@ -65,11 +69,18 @@ export function splitBubbles(text) {
       }
     }
   }
+  // «||» вперемешку с переносами строк: строки внутри сообщения — тоже отдельные сообщения, если помещаются в лимит
+  const flat = parts.flatMap((x) => x.split(/\n+/).map((s) => s.trim()).filter(Boolean));
+  if (parts.length > 1 && flat.length <= MAX_BUBBLES && flat.every((l) => l.length >= 4)) parts = flat;
   if (parts.length > MAX_BUBBLES) parts = [...parts.slice(0, MAX_BUBBLES - 1), parts.slice(MAX_BUBBLES - 1).join(' ')];
   return parts.length ? parts : [raw];
 }
 
-const endsWithQuestion = (t) => /\?\s*(\p{Extended_Pictographic}️?\s*)?(\[news:[a-f0-9]+\]\s*)?$/u.test(String(t || '').trim());
+// Хвост после последней фразы: эмодзи и метки источников [news:id]
+const TAIL = /(?:\s*(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|\[news:[a-f0-9]+\]))+\s*$/u;
+const NEWS_TAG = /\[news:[a-f0-9]+\]/g;
+const withoutTail = (t) => String(t || '').trim().replace(TAIL, '').trimEnd();
+const endsWithQuestion = (t) => withoutTail(t).endsWith('?');
 
 /**
  * Если два из трёх предыдущих ответов уже заканчивались вопросом, а этот снова кончается вопросом —
@@ -83,28 +94,41 @@ export function limitQuestions(bubbles, recentReplies, { questions = 0.5 } = {})
   if (recentReplies.slice(-3).filter(endsWithQuestion).length < 2) return bubbles;
   const last = bubbles.at(-1);
   if (!endsWithQuestion(last)) return bubbles;
-  const ss = sentences(last);
-  if (ss.length > 1) return [...bubbles.slice(0, -1), ss.slice(0, -1).join(' ')];
-  if (bubbles.length > 1) return bubbles.slice(0, -1);
-  return bubbles;
+  // Убираем сам вопрос вместе с эмодзи после него, но метки источников новостей сохраняем
+  const body = withoutTail(last);
+  const question = sentences(body).at(-1);
+  const rest = body.slice(0, body.lastIndexOf(question)).trimEnd();
+  if (!rest && bubbles.length === 1) return bubbles;
+  const kept = rest ? [...bubbles.slice(0, -1), rest] : bubbles.slice(0, -1);
+  const lost = (last.match(NEWS_TAG) || []).filter((tag) => !kept.at(-1).includes(tag));
+  if (lost.length) kept[kept.length - 1] += ' ' + lost.join(' ');
+  return kept;
 }
 
-/** Имена (питомец, друзья, сам персонаж) — с большой буквы, даже если сообщение написано строчными. */
+// Падежные окончания по последней букве имени: «Даша» → даши, даше, дашу (но не глагол «дашь»)
+const ENDINGS = { а: 'а|ы|и|е|у|ой|ей|ою|ею', я: 'я|и|е|ю|ей|ею', ь: 'ь|я|ю|ем|ём|е', й: 'й|я|ю|ем|е' };
+// Имена, которые совпадают с обычными словами («читаю роман», «нет веры»), не трогаем
+const COMMON_WORDS = new Set(['роман', 'вера', 'надежда', 'любовь', 'лев', 'слава', 'мир', 'роза', 'лилия', 'марк', 'рая']);
+const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Имена (питомец, друзья) — с большой буквы, даже если сообщение написано строчными. */
 export function capitalizeNames(text, names = []) {
   let t = text;
   for (const n of names) {
-    if (!n || n.length < 3) continue;
-    const stem = n.slice(0, -1).toLowerCase(); // «пиксель», «пикселя», «пикселю»…
-    // Только падежные окончания: «пикселя», «Марине», но не «маринад»
-    t = t.replace(new RegExp(`(?<!\\p{L})${stem}(ь|а|я|ы|и|е|у|ю|ой|ей|ом|ем|ою|ею)?(?!\\p{L})`, 'gu'), (m, end = '') => n.slice(0, -1) + end);
+    if (!n || n.length < 3 || COMMON_WORDS.has(n.toLowerCase())) continue;
+    const byLast = ENDINGS[n.at(-1).toLowerCase()];
+    const stem = byLast ? n.slice(0, -1) : n;
+    const ends = byLast ? `(?:${byLast})` : /[бвгджзклмнпрстфхцчшщ]$/i.test(n) ? '(?:а|у|ом|ем|е)?' : '';
+    t = t.replace(new RegExp(`(?<!\\p{L})${escRe(stem.toLowerCase())}(${ends})(?!\\p{L})`, 'gu'), (m, end) => stem + end);
   }
   return t;
 }
 
-/** Полный путь: текст модели → готовые сообщения. */
+/** Полный путь: текст модели → готовые сообщения. Если после чистки не осталось ничего, отдаём исходный текст. */
 export function humanize(text, { recentReplies = [], style = {}, names = [] } = {}) {
-  const bubbles = splitBubbles(text).map(scrub).map((b) => capitalizeNames(b, names)).filter(Boolean);
-  return limitQuestions(bubbles.length ? bubbles : [String(text).trim()], recentReplies, style);
+  const raw = splitBubbles(text);
+  const clean = raw.map(scrub).filter(Boolean).map((b) => capitalizeNames(b, names));
+  return limitQuestions(clean.length ? clean : raw, recentReplies, style);
 }
 
 /** Пауза «печатает…» перед сообщением такой длины, мс (как у живого человека, но без мучительного ожидания). */
